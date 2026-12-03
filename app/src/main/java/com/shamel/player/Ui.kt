@@ -14,22 +14,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.*
 import org.json.JSONArray
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-const val SUGGESTED = "أفلام مقترحة لك"
-private val Edge = Color.White.copy(alpha = .22f)
+const val SUGGESTED = "Movies"
 
 fun loadRecent(sp: SharedPreferences): List<String> {
     val a = JSONArray(sp.getString("r", "[]"))
@@ -40,131 +33,124 @@ fun saveRecent(sp: SharedPreferences, l: List<String>) {
     sp.edit().putString("r", JSONArray(l).toString()).apply()
 }
 
-private fun lineIcon(d: String): ImageVector =
-    ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(
-            pathData = PathParser().parsePathString(d).toNodes(),
-            stroke = SolidColor(Color.White), strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
-        ).build()
-
-private val menuItems = listOf(
-    Triple("home", "الرئيسية", "M3 11l9-8 9 8M5 10v11h5v-6h4v6h5V10"),
-    Triple("live", "قنوات مباشرة", "M3 7h18v13H3zM8 2l4 5 4-5"),
-    Triple("movie", "أفلام", "M3 5h18v14H3zM7 5v14M17 5v14M3 12h18"),
-    Triple("series", "مسلسلات", "M3 10h18v11H3zM3 10l-1-5 17-3 1 5z"),
-    Triple("fav", "المفضلة", "M12 21C4 15 2 11 3 8c1-4 7-5 9-1 2-4 8-3 9 1 1 3-1 7-9 13z"),
-    Triple("recent", "آخر المشاهدة", "M3 12a9 9 0 1 0 3-7M3 3v5h5M12 7v5l4 2"),
-    Triple("pl", "قوائم التشغيل", "M4 6h16M4 12h16M4 18h16")
+private val tabs = listOf(
+    "home" to "Home", "live" to "Live TV", "movie" to "Movies", "series" to "TV Shows",
+    "search" to "Search", "fav" to "My List", "pl" to "Playlists"
 )
 
 @Composable
-fun SideMenu(selected: String, onPick: (String) -> Unit) {
-    Column(
-        Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp).width(150.dp).fillMaxHeight()
-            .clip(RoundedCornerShape(20.dp)).background(Glass).border(1.dp, Edge, RoundedCornerShape(20.dp))
-            .verticalScroll(rememberScrollState()).padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+fun TopNav(selected: String, onPick: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp)
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(.85f), Color.Transparent)))
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        menuItems.forEach { (id, label, path) ->
+        Text("SHAMEL", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Red)
+        Spacer(Modifier.width(18.dp))
+        tabs.forEach { (id, label) ->
             var focused by remember { mutableStateOf(false) }
             val on = selected == id
-            val shape = RoundedCornerShape(14.dp)
-            val fill = if (on) Brush.verticalGradient(listOf(Color(0xFF1A8CFF), Color(0xFF0952A8)))
-                else SolidColor(Color.Transparent)
-            Row(
-                Modifier.fillMaxWidth().height(44.dp).clip(shape).background(fill)
-                    .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else if (on) Color(0xFF7FD0FF) else Color.Transparent, shape)
-                    .onFocusChanged { focused = it.isFocused }.clickable { onPick(id) }.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(if (focused) Color.White.copy(.18f) else Color.Transparent)
+                    .onFocusChanged { focused = it.isFocused }.clickable { onPick(id) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(remember { lineIcon(path) }, null, Modifier.size(20.dp), tint = Color.White)
-                Text(label, Modifier.weight(1f), textAlign = TextAlign.End, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    color = if (on || focused) Color.White else Color.White.copy(.65f))
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.size(26.dp, 2.dp).background(if (on) Red else Color.Transparent))
             }
-        }
-    }
-}
-
-@Composable
-fun TopBar(onSearch: () -> Unit) {
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000) } }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column {
-            Text("SHAMEL", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
-            Text("PLAYER", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF4CBCFF))
-        }
-        var focused by remember { mutableStateOf(false) }
-        val shape = RoundedCornerShape(22.dp)
-        Box(
-            Modifier.weight(1f).height(40.dp).clip(shape).background(Glass).border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Edge, shape)
-                .onFocusChanged { focused = it.isFocused }.clickable(onClick = onSearch).padding(horizontal = 18.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) { Text("ابحث عن فيلم أو مسلسل ...", fontSize = 13.sp, color = Color.White.copy(.7f)) }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(SimpleDateFormat("HH:mm", Locale.US).format(now), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text(SimpleDateFormat("EEE, MMM d", Locale.US).format(now), fontSize = 10.sp, color = Color.White.copy(.75f))
         }
     }
 }
 
 @Composable
 fun Browse(
-    rows: List<Pair<String, List<Ch>>>, picked: Ch?, favs: Set<String>,
+    rows: List<Pair<String, List<Ch>>>, picked: Ch?, favs: Set<String>, showHero: Boolean,
     onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit, onFav: (Ch) -> Unit
 ) {
     val featured = remember(rows) {
         val all = rows.flatMap { it.second }
-        all.filter { it.type != "live" && it.logo.isNotEmpty() }.distinctBy { it.url }.take(5).ifEmpty { all.take(5) }
+        all.filter { it.logo.isNotEmpty() }.distinctBy { it.url }.take(5).ifEmpty { all.take(5) }
     }
     var index by remember(featured) { mutableStateOf(0) }
-    LaunchedEffect(featured) { while (featured.size > 1) { delay(5000); index = (index + 1) % featured.size } }
+    LaunchedEffect(featured) { while (featured.size > 1) { delay(6000); index = (index + 1) % featured.size } }
     val shown = picked ?: featured.getOrNull(index)
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-        item { Hero(shown, shown != null && shown.url in favs, featured.size, if (picked == null) index else -1, onPlay, onFav) }
-        items(rows) { row -> MediaRow(row.first, row.second, row.first == SUGGESTED, onFocus, onPlay) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val heroHeight = maxHeight * 0.62f
+        val cardHeight = maxHeight * 0.29f
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (showHero) item {
+                Hero(shown, shown != null && shown.url in favs, heroHeight, featured.size, if (picked == null) index else -1, onPlay, onFav)
+            }
+            items(rows) { row -> MediaRow(row.first, row.second, row.first == rows.first().first, cardHeight, onFocus, onPlay) }
+        }
     }
 }
 
 @Composable
-fun Hero(c: Ch?, fav: Boolean, count: Int, index: Int, onPlay: (Ch) -> Unit, onFav: (Ch) -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val zoom by rememberInfiniteTransition(label = "zoom").animateFloat(
-        1f, 1.15f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "zoomValue"
-    )
-    Box(Modifier.fillMaxWidth().height(190.dp).clip(shape).background(Color(0xFF0C1220)).border(1.dp, Edge, shape)) {
+fun Hero(c: Ch?, fav: Boolean, height: Dp, count: Int, index: Int, onPlay: (Ch) -> Unit, onFav: (Ch) -> Unit) {
+    val motion = rememberInfiniteTransition(label = "motion")
+    val zoom by motion.animateFloat(1.02f, 1.18f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "zoom")
+    var details by remember { mutableStateOf<Ch?>(null) }
+    Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(0.dp)).background(Color.Black)) {
         if (c == null) {
-            Text("لا يوجد محتوى", Modifier.align(Alignment.Center), color = Color.White.copy(.6f))
-            return@Box
-        }
-        Crossfade(c, animationSpec = tween(800), label = "hero") { item ->
-            Box(Modifier.fillMaxSize()) {
-                AsyncImage(item.logo.ifEmpty { null }, null, Modifier.fillMaxSize().scale(zoom), alpha = .45f, contentScale = ContentScale.Crop)
-                AsyncImage(item.logo.ifEmpty { null }, null, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(180.dp).padding(12.dp), contentScale = ContentScale.Fit)
-            }
-        }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF005080F), Color(0x9905080F), Color.Transparent))))
-        Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.62f).padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(c.name, fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(c.group, fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button({ onPlay(c) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A63C9)), border = BorderStroke(2.dp, Color(0xFF7FD0FF))) {
-                    Text("▶  تشغيل الآن", color = Color.White)
+            Text("Nothing here yet", Modifier.align(Alignment.Center), color = Color.White.copy(.6f))
+        } else {
+            Crossfade(c, animationSpec = tween(900), label = "hero") { item ->
+                Box(Modifier.fillMaxSize()) {
+                    val live = item.type == "live"
+                    AsyncImage(
+                        item.logo.ifEmpty { null }, null,
+                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (live) .45f else .7f)
+                            .padding(if (live) 40.dp else 0.dp).scale(if (live) 1f else zoom),
+                        contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
+                        alignment = Alignment.TopCenter
+                    )
                 }
-                OutlinedButton({ onFav(c) }) { Text(if (fav) "★ في المفضلة" else "☆ المفضلة", color = Color.White) }
             }
-        }
-        if (index >= 0) Row(Modifier.align(Alignment.BottomEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(count) { i ->
-                Box(Modifier.size(if (i == index) 18.dp else 7.dp, 7.dp).clip(RoundedCornerShape(4.dp)).background(if (i == index) Red else Color.Gray))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, .32f to Color.Black, .65f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black)))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.55f).padding(start = 20.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(c.name.uppercase(), fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${c.group}  •  ${c.type.uppercase()}", fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroButton("▶  Watch now", Color.White, Color.Black) { onPlay(c) }
+                    HeroButton("ⓘ  More details", Color(0xCC333333), Color.White) { details = c }
+                }
+            }
+            if (index >= 0) Row(Modifier.align(Alignment.BottomEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(count) { i -> Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (i == index) Red else Color.White.copy(.5f))) }
             }
         }
     }
+    val d = details
+    if (d != null) AlertDialog(
+        onDismissRequest = { details = null },
+        containerColor = Color(0xFF181818),
+        title = { Text(d.name, color = Color.White) },
+        text = { Text("${d.group}\n${d.type.uppercase()}", color = Color.White.copy(.75f)) },
+        confirmButton = { TextButton({ details = null; onPlay(d) }) { Text("▶  Watch now", color = Color.White) } },
+        dismissButton = { TextButton({ onFav(d); details = null }) { Text(if (fav) "Remove from My List" else "+  My List", color = Color.White) } }
+    )
 }
 
 @Composable
-fun MediaRow(title: String, items: List<Ch>, auto: Boolean, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
+fun HeroButton(label: String, fill: Color, ink: Color, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val size by animateFloatAsState(if (focused) 1.08f else 1f, label = "button")
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier.scale(size).height(40.dp).clip(shape).background(fill).border(if (focused) 3.dp else 0.dp, if (focused) Red else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick).padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink) }
+}
+
+@Composable
+fun MediaRow(title: String, items: List<Ch>, auto: Boolean, cardHeight: Dp, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
     val state = rememberLazyListState()
     var focused by remember { mutableStateOf(false) }
     if (auto) LaunchedEffect(items, focused) {
@@ -180,19 +166,19 @@ fun MediaRow(title: String, items: List<Ch>, auto: Boolean, onFocus: (Ch) -> Uni
         }
     }
     Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White, maxLines = 1)
+        Row(Modifier.padding(start = 20.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(4.dp, 16.dp).clip(RoundedCornerShape(2.dp)).background(Red))
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(5.dp, 20.dp).clip(RoundedCornerShape(3.dp)).background(Red))
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White, maxLines = 1)
         }
         LazyRow(
             Modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus },
-            state = state, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
         ) {
             items(items) { c ->
                 val live = c.type == "live"
-                PCard(c, if (live) 160.dp else 112.dp, if (live) 96.dp else 162.dp, { onFocus(c) }) { onPlay(c) }
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, { onFocus(c) }) { onPlay(c) }
             }
         }
     }
@@ -202,9 +188,9 @@ fun MediaRow(title: String, items: List<Ch>, auto: Boolean, onFocus: (Ch) -> Uni
 fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (f) 1.1f else 1f, label = "card")
-    val sh = RoundedCornerShape(14.dp)
+    val sh = RoundedCornerShape(8.dp)
     Box(
-        Modifier.size(w, h).scale(sc).clip(sh).background(Glass).border(if (f) 3.dp else 1.dp, if (f) Color(0xFF38A8FF) else Edge, sh)
+        Modifier.size(w, h).scale(sc).clip(sh).background(Color(0xFF161616)).border(if (f) 3.dp else 1.dp, if (f) Color.White else Color.White.copy(.15f), sh)
             .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }.clickable(onClick = onClick)
     ) {
         AsyncImage(c.logo.ifEmpty { null }, null, Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
