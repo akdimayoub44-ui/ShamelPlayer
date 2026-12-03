@@ -26,6 +26,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player as MediaPlayerEvents
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -47,11 +54,29 @@ data class Pl(val name: String, val url: String)
 class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Red)) { Box(Modifier.fillMaxSize().background(BG)) { App() } } }
+        val log = getSharedPreferences("crash", 0)
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            log.edit().putString("e", android.util.Log.getStackTraceString(e)).commit()
+            old?.uncaughtException(t, e)
+        }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Red)) {
+                Box(Modifier.fillMaxSize().background(BG)) {
+                    var crash by remember { mutableStateOf(log.getString("e", null)) }
+                    val text = crash
+                    if (text == null) App()
+                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        Button({ log.edit().remove("e").apply(); crash = null }) { Text("متابعة") }
+                        Text(text.take(3000), color = Color.White, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
-fun fetch(u: String): String {
+fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
     var last = ""
     val urls = if (u.startsWith("https://")) listOf(u, "http://" + u.removePrefix("https://")) else listOf(u)
     val uas = listOf(
@@ -68,7 +93,7 @@ fun fetch(u: String): String {
                 c.setRequestProperty("User-Agent", ua)
                 val code = c.responseCode
                 if (code in 300..399) { url = URL(URL(url), c.getHeaderField("Location")).toString(); continue }
-                if (code == 200) return c.inputStream.bufferedReader().use { it.readText() }
+                if (code == 200) return c.inputStream.bufferedReader().use(read)
                 last = "HTTP $code"; break
             } catch (e: Exception) { last = e.javaClass.simpleName + ": " + (e.message ?: ""); break }
         }
@@ -76,11 +101,11 @@ fun fetch(u: String): String {
     throw Exception(last)
 }
 
-fun parseM3u(t: String): List<Ch> {
+fun parseM3u(lines: Sequence<String>): List<Ch> {
     val out = ArrayList<Ch>(); var n = ""; var g = ""; var lg = ""
     val rg = Regex("group-title=\"([^\"]*)\""); val rl = Regex("tvg-logo=\"([^\"]*)\"")
-    for (l in t.lineSequence()) {
-        val s = l.trim()
+    for (l in lines) {
+        val s = l.trim().removePrefix("\uFEFF")
         if (s.startsWith("#EXTINF")) {
             n = s.substringAfterLast(",").trim()
             g = rg.find(s)?.groupValues?.get(1) ?: ""; lg = rl.find(s)?.groupValues?.get(1) ?: ""
@@ -136,7 +161,8 @@ fun App() {
 
     fun open(p: Pl) = scope.launch {
         loading = true; err = ""
-        try { chs = withContext(Dispatchers.IO) { parseM3u(fetch(p.url)) }; screen = "home"; hero = null }
+        try { chs = withContext(Dispatchers.IO) { fetch(p.url) { parseM3u(it.lineSequence()) }.also { if (it.isEmpty()) throw Exception("القائمة فارغة أو ليست M3U") } }; screen = "home"; hero = null }
+        catch (e: OutOfMemoryError) { err = "⚠ القائمة كبيرة على ذاكرة الجهاز" }
         catch (e: Exception) { err = "⚠ " + (e.message ?: "Error") }
         loading = false
     }
@@ -160,23 +186,7 @@ fun App() {
         Column(Modifier.fillMaxSize().padding(start = if (full) 0.dp else 20.dp, end = if (full) 0.dp else 20.dp, top = if (full) 0.dp else 56.dp)) {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
-                scr == "pl" -> {
-                    Text("SHAMEL PLAYER  •  Playlists", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color.White)
-                    Spacer(Modifier.height(10.dp))
-                    GradBtn("＋  Add playlist") { screen = "add" }
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(pls) { p ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Glass).clickable { open(p) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White)
-                                    Text(p.url, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color.White.copy(.5f))
-                                }
-                                Text("✕", Modifier.clickable { pls = pls - p; save(sp, pls) }.padding(10.dp), color = Color.White.copy(.6f))
-                            }
-                        }
-                    }
-                }
+                scr == "pl" -> StartScreen(pls, loading, { open(it) }, { screen = "add" }, { pls = pls - it; save(sp, pls) })
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
@@ -184,7 +194,7 @@ fun App() {
                 }
             }
         }
-        TopNav(scr) { screen = it; q = ""; hero = null }
+        if (list != null) TopNav(scr) { screen = it; q = ""; hero = null }
         Column(Modifier.padding(top = 52.dp, start = 20.dp, end = 20.dp)) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Red)
             if (err.isNotEmpty()) Text(err, color = Color(0xFFFF6B6B))
@@ -228,11 +238,35 @@ fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
 @Composable
 fun Player(c: Ch) {
     val ctx = LocalContext.current
-    val ex = remember { ExoPlayer.Builder(ctx).build() }
-    LaunchedEffect(c) { ex.setMediaItem(MediaItem.fromUri(c.url)); ex.prepare(); ex.playWhenReady = true }
+    var problem by remember(c) { mutableStateOf("") }
+    val ex = remember {
+        val http = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
+        ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            .build()
+    }
     DisposableEffect(Unit) { onDispose { ex.release() } }
+    DisposableEffect(c) {
+        var triedHls = false
+        val listener = object : MediaPlayerEvents.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    ex.seekToDefaultPosition(); ex.prepare()
+                } else if (!triedHls) {
+                    triedHls = true
+                    ex.setMediaItem(MediaItem.Builder().setUri(c.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
+                    ex.prepare()
+                } else problem = "تعذر التشغيل: " + error.errorCodeName
+            }
+        }
+        ex.addListener(listener)
+        ex.setMediaItem(MediaItem.fromUri(c.url)); ex.prepare(); ex.playWhenReady = true
+        onDispose { ex.removeListener(listener) }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ PlayerView(it).apply { player = ex; keepScreenOn = true } }, Modifier.fillMaxSize())
         Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, maxLines = 1)
+        if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
     }
 }
