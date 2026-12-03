@@ -37,9 +37,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-val Red = Color(0xFF1597FF); val Blue = Color(0xFF2F6BFF); val Gold = Color(0xFFFFC83D)
+val Red = Color(0xFFE50914); val Blue = Color(0xFF2F6BFF); val Gold = Color(0xFFFFC83D)
 val Glass = Color.White.copy(alpha = .08f)
-val BG = Brush.verticalGradient(listOf(Color(0xFF2A2F3E), Color(0xFF141A26), Color(0xFF0A1B30)))
+val BG = Brush.verticalGradient(listOf(Color.Black, Color.Black))
 
 data class Ch(val name: String, val url: String, val group: String, val logo: String, val type: String)
 data class Pl(val name: String, val url: String)
@@ -107,13 +107,12 @@ fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q
         "home" -> {
             val byUrl = l.associateBy { it.url }
             listOf(
-                "تابع المشاهدة" to recent.mapNotNull { byUrl[it] },
-                "المفضلة" to l.filter { it.url in favs },
-                SUGGESTED to l.filter { it.type == "movie" }.take(30)
+                SUGGESTED to l.filter { it.type == "movie" }.take(30),
+                "Continue watching" to recent.mapNotNull { byUrl[it] },
+                "My List" to l.filter { it.url in favs }
             ).filter { it.second.isNotEmpty() } + byGroup("live", 4) + byGroup("movie", 4) + byGroup("series", 4)
         }
-        "recent" -> { val byUrl = l.associateBy { it.url }; listOf("آخر المشاهدة" to recent.mapNotNull { byUrl[it] }) }
-        "fav" -> listOf("المفضلة" to l.filter { it.url in favs })
+        "fav" -> listOf("My List" to l.filter { it.url in favs }).filter { it.second.isNotEmpty() }
         "search" -> if (q.length < 2) emptyList() else listOf("Results" to l.filter { it.name.contains(q, true) }.take(100))
         else -> byGroup(s, 80)
     }
@@ -156,13 +155,9 @@ fun App() {
     val list = chs
     val scr = if (list == null && screen != "add") "pl" else screen
 
-    Row(Modifier.fillMaxSize()) {
-        SideMenu(scr) { screen = it; q = ""; hero = null }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
-            TopBar { screen = "search"; q = ""; hero = null }
-            Spacer(Modifier.height(8.dp))
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Red)
-            if (err.isNotEmpty()) Text(err, color = Color(0xFFFF6B6B))
+    val full = scr != "pl" && scr != "add" && scr != "search"
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(start = if (full) 0.dp else 20.dp, end = if (full) 0.dp else 20.dp, top = if (full) 0.dp else 56.dp)) {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
                 scr == "pl" -> {
@@ -185,9 +180,14 @@ fun App() {
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
-                    Browse(rows, hero, favs, { hero = it }, { start(it) }, { toggleFav(it) })
+                    Browse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
                 }
             }
+        }
+        TopNav(scr) { screen = it; q = ""; hero = null }
+        Column(Modifier.padding(top = 52.dp, start = 20.dp, end = 20.dp)) {
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Red)
+            if (err.isNotEmpty()) Text(err, color = Color(0xFFFF6B6B))
         }
     }
 }
