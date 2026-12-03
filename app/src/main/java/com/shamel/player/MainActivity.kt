@@ -37,9 +37,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-val Red = Color(0xFFE5173F); val Blue = Color(0xFF2F6BFF); val Gold = Color(0xFFFFC83D)
+val Red = Color(0xFF1597FF); val Blue = Color(0xFF2F6BFF); val Gold = Color(0xFFFFC83D)
 val Glass = Color.White.copy(alpha = .08f)
-val BG = Brush.verticalGradient(listOf(Color(0xFF040A24), Color(0xFF1B0510)))
+val BG = Brush.verticalGradient(listOf(Color(0xFF2A2F3E), Color(0xFF141A26), Color(0xFF0A1B30)))
 
 data class Ch(val name: String, val url: String, val group: String, val logo: String, val type: String)
 data class Pl(val name: String, val url: String)
@@ -101,11 +101,19 @@ fun save(sp: SharedPreferences, l: List<Pl>) {
     sp.edit().putString("pl", a.toString()).apply()
 }
 
-fun buildRows(l: List<Ch>, s: String, favs: Set<String>, q: String): List<Pair<String, List<Ch>>> {
+fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q: String): List<Pair<String, List<Ch>>> {
     fun byGroup(ty: String, max: Int) = l.filter { it.type == ty }.groupBy { it.group }.entries.take(max).map { it.key to it.value.take(100) }
     return when (s) {
-        "home" -> listOfNotNull(l.filter { it.url in favs }.takeIf { it.isNotEmpty() }?.let { "⭐ My list" to it }) + byGroup("live", 4) + byGroup("movie", 4) + byGroup("series", 4)
-        "fav" -> listOf("⭐ My list" to l.filter { it.url in favs })
+        "home" -> {
+            val byUrl = l.associateBy { it.url }
+            listOf(
+                "تابع المشاهدة" to recent.mapNotNull { byUrl[it] },
+                "المفضلة" to l.filter { it.url in favs },
+                SUGGESTED to l.filter { it.type == "movie" }.take(30)
+            ).filter { it.second.isNotEmpty() } + byGroup("live", 4) + byGroup("movie", 4) + byGroup("series", 4)
+        }
+        "recent" -> { val byUrl = l.associateBy { it.url }; listOf("آخر المشاهدة" to recent.mapNotNull { byUrl[it] }) }
+        "fav" -> listOf("المفضلة" to l.filter { it.url in favs })
         "search" -> if (q.length < 2) emptyList() else listOf("Results" to l.filter { it.name.contains(q, true) }.take(100))
         else -> byGroup(s, 80)
     }
@@ -118,6 +126,7 @@ fun App() {
     val scope = rememberCoroutineScope()
     var pls by remember { mutableStateOf(load(sp)) }
     var favs by remember { mutableStateOf(sp.getStringSet("f", emptySet())!!.toSet()) }
+    var recent by remember { mutableStateOf(loadRecent(sp)) }
     var chs by remember { mutableStateOf<List<Ch>?>(null) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
@@ -134,6 +143,11 @@ fun App() {
     }
     fun toggleFav(c: Ch) { favs = if (c.url in favs) favs - c.url else favs + c.url; sp.edit().putStringSet("f", favs).apply() }
 
+    fun start(c: Ch) {
+        recent = (listOf(c.url) + recent.filter { it != c.url }).take(20)
+        saveRecent(sp, recent); play = c
+    }
+
     BackHandler(play != null || screen == "add" || (chs != null && screen != "home")) {
         when { play != null -> play = null; screen == "add" -> screen = "pl"; else -> screen = "home" }
     }
@@ -143,13 +157,10 @@ fun App() {
     val scr = if (list == null && screen != "add") "pl" else screen
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(76.dp).fillMaxHeight().background(Color.Black.copy(.4f)).padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
-            listOf("🔍" to "search", "🏠" to "home", "📡" to "live", "🎬" to "movie", "🍿" to "series", "⭐" to "fav", "🔄" to "pl").forEach { (i, s) ->
-                NavBtn(i, scr == s) { screen = s; q = ""; hero = null }
-            }
-        }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
+        SideMenu(scr) { screen = it; q = ""; hero = null }
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
+            TopBar { screen = "search"; q = ""; hero = null }
+            Spacer(Modifier.height(8.dp))
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Red)
             if (err.isNotEmpty()) Text(err, color = Color(0xFFFF6B6B))
             when {
@@ -172,63 +183,13 @@ fun App() {
                     }
                 }
                 else -> {
-                    val rows = remember(list, scr, favs, q) { buildRows(list!!, scr, favs, q) }
-                    val h = hero ?: rows.firstOrNull()?.second?.firstOrNull()
-                    if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("🔍  Search") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
-                    Hero(h, h != null && h.url in favs, { h?.let { play = it } }, { h?.let { toggleFav(it) } })
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(rows) { row ->
-                            Text(row.first, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White)
-                            LazyRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(row.second) { c ->
-                                    val live = c.type == "live"
-                                    PCard(c, if (live) 150.dp else 100.dp, if (live) 90.dp else 150.dp, { hero = c }) { play = c }
-                                }
-                            }
-                        }
-                    }
+                    val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
+                    if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
+                    Browse(rows, hero, favs, { hero = it }, { start(it) }, { toggleFav(it) })
                 }
             }
         }
     }
-}
-
-@Composable
-fun Hero(c: Ch?, fav: Boolean, onPlay: () -> Unit, onFav: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF3A0A1C), Color(0xFF0E1A47))))) {
-        if (c != null) {
-            AsyncImage(c.logo.ifEmpty { null }, null, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(170.dp).padding(14.dp), contentScale = ContentScale.Fit)
-            Column(Modifier.align(Alignment.CenterStart).padding(20.dp).fillMaxWidth(.65f)) {
-                Text(c.name, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White)
-                Text("${c.group}  •  ${c.type.uppercase()}", color = Color.White.copy(.65f), maxLines = 1)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onPlay, colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("▶  Play") }
-                    OutlinedButton(onFav) { Text(if (fav) "★ In list" else "☆ My list", color = Color.White) }
-                }
-            }
-        } else Text("Nothing here yet", Modifier.align(Alignment.Center), color = Color.White.copy(.6f))
-    }
-}
-
-@Composable
-fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.1f else 1f, label = "s")
-    val sh = RoundedCornerShape(10.dp)
-    Box(Modifier.size(w, h).scale(sc).clip(sh).background(Glass).border(if (f) 3.dp else 0.dp, Color.White, sh)
-        .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }.clickable(onClick = onClick)) {
-        AsyncImage(c.logo.ifEmpty { null }, null, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
-        Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(.6f)).padding(4.dp), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
-    }
-}
-
-@Composable
-fun NavBtn(icon: String, sel: Boolean, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
-    Box(Modifier.size(48.dp).clip(CircleShape).background(if (sel) Red else Glass).border(if (f) 3.dp else 0.dp, Color.White, CircleShape)
-        .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick), contentAlignment = Alignment.Center) { Text(icon, fontSize = 22.sp) }
 }
 
 @Composable
