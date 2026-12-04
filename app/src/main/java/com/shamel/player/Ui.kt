@@ -189,10 +189,12 @@ fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (f) 1.1f else 1f, label = "card")
     val sh = RoundedCornerShape(8.dp)
+    val hue = Math.floorMod(c.name.hashCode(), 360).toFloat()
     Box(
-        Modifier.size(w, h).scale(sc).clip(sh).background(Color(0xFF161616)).border(if (f) 3.dp else 1.dp, if (f) Color.White else Color.White.copy(.15f), sh)
+        Modifier.size(w, h).scale(sc).clip(sh).background(Brush.verticalGradient(listOf(Color.hsl(hue, .55f, .38f), Color.hsl(hue, .6f, .12f)))).border(if (f) 3.dp else 1.dp, if (f) Color.White else Color.White.copy(.15f), sh)
             .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }.clickable(onClick = onClick)
     ) {
+        if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
         AsyncImage(c.logo.ifEmpty { null }, null, Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop)
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE000000)))).padding(6.dp),
