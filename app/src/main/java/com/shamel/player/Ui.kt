@@ -83,7 +83,7 @@ fun Browse(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = maxHeight * 0.62f
-        val cardHeight = maxHeight * 0.29f
+        val cardHeight = maxHeight * 0.36f
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (showHero) item {
                 Hero(shown, shown != null && shown.url in favs, heroHeight, featured.size, if (picked == null) index else -1, onPlay, onFav)
@@ -189,11 +189,9 @@ fun MediaRow(title: String, items: List<Ch>, auto: Boolean, cardHeight: Dp, onFo
             state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            itemsIndexed(items) { i, c ->
+            items(items) { c ->
                 val live = c.type == "live"
-                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, {
-                    onFocus(c)
-                }) { onPlay(c) }
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, { onFocus(c) }) { onPlay(c) }
             }
         }
     }
@@ -222,6 +220,6 @@ fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE000000)))).padding(6.dp),
-            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
+            fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
 }
