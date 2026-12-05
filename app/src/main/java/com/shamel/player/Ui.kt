@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
@@ -53,7 +55,8 @@ fun TopNav(selected: String, onPick: (String) -> Unit) {
             val on = selected == id
             Column(
                 Modifier.clip(RoundedCornerShape(8.dp)).background(if (focused) Color.White.copy(.18f) else Color.Transparent)
-                    .onFocusChanged { focused = it.isFocused }.clickable { onPick(id) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    .clickable { onPick(id) }.onFocusChanged { focused = it.isFocused }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
@@ -85,7 +88,7 @@ fun Browse(
             if (showHero) item {
                 Hero(shown, shown != null && shown.url in favs, heroHeight, featured.size, if (picked == null) index else -1, onPlay, onFav)
             }
-            items(rows) { row -> MediaRow(row.first, row.second, true, cardHeight, onFocus, onPlay) }
+            items(rows) { row -> MediaRow(row.first, row.second, false, cardHeight, onFocus, onPlay) }
         }
     }
 }
@@ -95,6 +98,14 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, count: Int, index: Int, onPlay: (Ch) 
     val motion = rememberInfiniteTransition(label = "motion")
     val zoom by motion.animateFloat(1.02f, 1.18f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "zoom")
     var details by remember { mutableStateOf<Ch?>(null) }
+    val watchFocus = remember { FocusRequester() }
+    var focusAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(c != null) {
+        if (c != null && !focusAsked) {
+            focusAsked = true
+            try { watchFocus.requestFocus() } catch (e: Exception) { }
+        }
+    }
     Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(0.dp)).background(Color.Black)) {
         if (c == null) {
             Text("Nothing here yet", Modifier.align(Alignment.Center), color = Color.White.copy(.6f))
@@ -117,7 +128,7 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, count: Int, index: Int, onPlay: (Ch) 
                 Text(c.name.uppercase(), fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${c.group}  •  ${c.type.uppercase()}", fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HeroButton("▶  Watch now", Color.White, Color.Black) { onPlay(c) }
+                    HeroButton("▶  Watch now", Color.White, Color.Black, Modifier.focusRequester(watchFocus)) { onPlay(c) }
                     HeroButton("ⓘ  More details", Color(0xCC333333), Color.White) { details = c }
                 }
             }
@@ -138,13 +149,15 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, count: Int, index: Int, onPlay: (Ch) 
 }
 
 @Composable
-fun HeroButton(label: String, fill: Color, ink: Color, onClick: () -> Unit) {
+fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val size by animateFloatAsState(if (focused) 1.08f else 1f, label = "button")
     val shape = RoundedCornerShape(22.dp)
     Box(
-        Modifier.scale(size).height(40.dp).clip(shape).background(fill).border(if (focused) 3.dp else 0.dp, if (focused) Red else Color.Transparent, shape)
-            .onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick).padding(horizontal = 20.dp),
+        modifier.scale(size).height(40.dp).clip(shape).background(fill)
+            .border(if (focused) 3.dp else 0.dp, if (focused) Red else Color.Transparent, shape)
+            .clickable(onClick = onClick).onFocusChanged { focused = it.isFocused }
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink) }
 }
@@ -174,11 +187,13 @@ fun MediaRow(title: String, items: List<Ch>, auto: Boolean, cardHeight: Dp, onFo
         LazyRow(
             Modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus },
             state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            items(items) { c ->
+            itemsIndexed(items) { i, c ->
                 val live = c.type == "live"
-                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, { onFocus(c) }) { onPlay(c) }
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, {
+                    onFocus(c)
+                }) { onPlay(c) }
             }
         }
     }
@@ -198,7 +213,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
         Modifier.size(w, h).scale(sc).clip(sh)
             .background(Brush.verticalGradient(listOf(Color.hsl(hue, .55f, .38f), Color.hsl(hue, .6f, .12f))))
             .border(if (f) 3.dp else 1.dp, if (f) Color.White else Color.White.copy(.15f), sh)
-            .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }.clickable(onClick = onClick)
+            .clickable(onClick = onClick).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
         AsyncImage(
