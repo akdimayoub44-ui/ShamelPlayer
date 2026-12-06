@@ -25,8 +25,6 @@ import org.json.JSONArray
 
 const val SUGGESTED = "Movies"
 
-private val FocusBlue = Color(0xFF2F8CFF)
-
 fun loadRecent(sp: SharedPreferences): List<String> {
     return try {
         val a = JSONArray(sp.getString("r", "[]"))
@@ -46,28 +44,27 @@ private val tabs = listOf(
 @Composable
 fun TopNav(selected: String, onPick: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(56.dp)
+        Modifier.fillMaxWidth().height(52.dp)
             .background(Brush.verticalGradient(listOf(Color.Black.copy(.9f), Color.Transparent)))
             .horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("SHAMEL", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Red)
-        Spacer(Modifier.width(20.dp))
+        Text("SHAMEL", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Red)
+        Spacer(Modifier.width(18.dp))
         tabs.forEach { (id, label) ->
             var focused by remember { mutableStateOf(false) }
             val on = selected == id
             Column(
-                Modifier.clip(RoundedCornerShape(10.dp))
-                    .background(if (focused) FocusBlue.copy(alpha = 0.25f) else Color.Transparent)
-                    .border(if (focused) 2.dp else 0.dp, if (focused) FocusBlue else Color.Transparent, RoundedCornerShape(10.dp))
+                Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(if (focused) Color.White else Color.Transparent)
                     .clickable { onPick(id) }.onFocusChanged { focused = it.isFocused }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    color = if (on || focused) Color.White else Color.White.copy(.65f))
-                Spacer(Modifier.height(3.dp))
-                Box(Modifier.size(28.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (on) Red else Color.Transparent))
+                Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (focused) Color.Black else if (on) Color.White else Color.White.copy(.6f))
+                Spacer(Modifier.height(2.dp))
+                Box(Modifier.size(22.dp, 2.dp).background(if (on && !focused) Red else Color.Transparent))
             }
         }
     }
@@ -84,7 +81,7 @@ fun Browse(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val heroHeight = maxHeight * 0.42f
+        val heroHeight = maxHeight * 0.5f
         val cardHeight = maxHeight * 0.3f
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (showHero) item {
@@ -112,17 +109,21 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> 
         } else {
             val live = c.type == "live"
             AsyncImage(
-                ImageRequest.Builder(ctx).data(c.logo.ifEmpty { null }).size(640, 360).crossfade(false).build(), null,
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (live) .45f else .7f)
+                ImageRequest.Builder(ctx).data(c.logo.ifEmpty { null }).size(800, 450).crossfade(false).build(), null,
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (live) .45f else .8f)
                     .padding(if (live) 24.dp else 0.dp),
                 contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
                 alignment = Alignment.TopCenter
             )
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, .35f to Color.Black.copy(.9f), .7f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.65f to Color.Transparent, 1f to Color.Black)))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.55f).padding(start = 24.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(c.name.uppercase(), fontSize = 26.sp, lineHeight = 29.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${c.group}  •  ${c.type.uppercase()}", fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, .3f to Color.Black.copy(.85f), .75f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black)))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.5f).padding(start = 24.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(c.name.uppercase(), fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("HD", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(.85f),
+                        modifier = Modifier.border(1.dp, Color.White.copy(.5f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                    Text("${c.group}  •  ${c.type.uppercase()}", fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeroButton("▶  Watch now", Color.White, Color.Black, Modifier.focusRequester(watchFocus)) { onPlay(c) }
                     HeroButton("ⓘ  More details", Color(0xCC333333), Color.White) { details = c }
@@ -144,28 +145,24 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> 
 @Composable
 fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier.height(42.dp).clip(shape).background(fill)
-            .border(if (focused) 3.dp else 0.dp, if (focused) FocusBlue else Color.Transparent, shape)
+        modifier.height(40.dp).clip(shape).background(if (focused) Color.White else fill)
+            .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
             .clickable(onClick = onClick).onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ink) }
+    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (focused) Color.Black else ink) }
 }
 
 @Composable
 fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Unit) {
     Column {
-        Row(Modifier.padding(start = 24.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(4.dp, 18.dp).clip(RoundedCornerShape(2.dp)).background(Red))
-            Spacer(Modifier.width(10.dp))
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White, maxLines = 1)
-        }
+        Text(title, Modifier.padding(start = 24.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
         ) {
             items(items) { c ->
                 val live = c.type == "live"
@@ -178,12 +175,12 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Uni
 @Composable
 fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sh = RoundedCornerShape(10.dp)
+    val sh = RoundedCornerShape(4.dp)
     val ctx = LocalContext.current
     Box(
         Modifier.size(w, h).clip(sh)
             .background(Color(0xFF1C1C1C))
-            .border(if (f) 3.dp else 0.dp, if (f) FocusBlue else Color.Transparent, sh)
+            .border(if (f) 4.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
             .clickable(onClick = onClick).onFocusChanged { f = it.isFocused }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
@@ -192,8 +189,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
-        if (f) Box(Modifier.fillMaxSize().background(FocusBlue.copy(alpha = 0.12f)))
-        Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 6.dp),
+        Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
 }
