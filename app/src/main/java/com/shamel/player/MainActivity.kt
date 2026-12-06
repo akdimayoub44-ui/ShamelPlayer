@@ -126,6 +126,13 @@ fun save(sp: SharedPreferences, l: List<Pl>) {
     sp.edit().putString("pl", a.toString()).apply()
 }
 
+fun deviceMac(ctx: android.content.Context): String {
+    val id = android.provider.Settings.Secure.getString(
+        ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+    ) ?: "000000000000"
+    return id.uppercase().padEnd(12, '0').take(12).chunked(2).joinToString(":")
+}
+
 fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q: String): List<Pair<String, List<Ch>>> {
     fun byGroup(ty: String, max: Int) = l.filter { it.type == ty }.groupBy { it.group }.entries.take(max).map { it.key to it.value.take(100) }
     return when (s) {
@@ -186,7 +193,12 @@ fun App() {
         Column(Modifier.fillMaxSize().padding(start = if (full) 0.dp else 20.dp, end = if (full) 0.dp else 20.dp, top = if (full) 0.dp else 56.dp)) {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
-                scr == "pl" -> StartScreen(pls, loading, { open(it) }, { screen = "add" }, { pls = pls - it; save(sp, pls) })
+                scr == "pl" -> PlaylistsScreen(
+                    mac = remember { deviceMac(ctx) },
+                    playlists = pls.map { PlaylistItem(it.name, it.url.substringAfter("://").substringBefore("/").take(40)) },
+                    onAdd = { screen = "add" },
+                    onOpen = { i -> open(pls[i]) }
+                )
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
