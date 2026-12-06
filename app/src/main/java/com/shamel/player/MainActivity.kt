@@ -202,7 +202,7 @@ fun App() {
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
-                    Browse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
+                    NetflixBrowse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
                 }
             }
         }
