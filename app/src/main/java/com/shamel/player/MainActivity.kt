@@ -82,6 +82,7 @@ fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
     val uas = listOf(
         "okhttp/4.12.0", "Dalvik/2.1.0 (Linux; U; Android 13)", "IBOPlayer",
         "Lavf/60.3.100", "VLC/3.0.18 LibVLC/3.0.18",
+        "TiviMate/4.7.0", "Smarters Player", "IPTVSmartersPro", "ExoPlayerLib/2.18.7",
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     )
     for (base in urls) for (ua in uas) {
@@ -94,7 +95,7 @@ fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
                 val code = c.responseCode
                 if (code in 300..399) { url = URL(URL(url), c.getHeaderField("Location")).toString(); continue }
                 if (code == 200) return c.inputStream.bufferedReader().use(read)
-                last = "HTTP $code"; break
+                last = "HTTP $code (" + ua.take(12) + ")"; break
             } catch (e: Exception) { last = e.javaClass.simpleName + ": " + (e.message ?: ""); break }
         }
     }
@@ -126,18 +127,6 @@ fun save(sp: SharedPreferences, l: List<Pl>) {
     sp.edit().putString("pl", a.toString()).apply()
 }
 
-fun builtin(ctx: android.content.Context): Pl? = try {
-    val u = ctx.assets.open("builtin.txt").bufferedReader().use { it.readText() }.trim()
-    if (u.startsWith("http")) Pl("Shamel", u) else null
-} catch (e: Exception) { null }
-
-fun deviceMac(ctx: android.content.Context): String {
-    val id = android.provider.Settings.Secure.getString(
-        ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
-    ) ?: "000000000000"
-    return id.uppercase().padEnd(12, '0').take(12).chunked(2).joinToString(":")
-}
-
 fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q: String): List<Pair<String, List<Ch>>> {
     fun byGroup(ty: String, max: Int) = l.filter { it.type == ty }.groupBy { it.group }.entries.take(max).map { it.key to it.value.take(100) }
     return when (s) {
@@ -161,8 +150,6 @@ fun App() {
     val sp = remember { ctx.getSharedPreferences("p", 0) }
     val scope = rememberCoroutineScope()
     var pls by remember { mutableStateOf(load(sp)) }
-    val built = remember { builtin(ctx) }
-    val all = remember(pls) { listOfNotNull(built) + pls }
     var favs by remember { mutableStateOf(sp.getStringSet("f", emptySet())!!.toSet()) }
     var recent by remember { mutableStateOf(loadRecent(sp)) }
     var chs by remember { mutableStateOf<List<Ch>?>(null) }
@@ -200,18 +187,11 @@ fun App() {
         Column(Modifier.fillMaxSize().padding(start = if (full) 0.dp else 20.dp, end = if (full) 0.dp else 20.dp, top = if (full) 0.dp else 56.dp)) {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
-                scr == "pl" -> PlaylistsScreen(
-                    mac = remember { deviceMac(ctx) },
-                    playlists = all.map {
-                        PlaylistItem(it.name, if (it === built) "Built-in" else it.url.substringAfter("://").substringBefore("/").take(40))
-                    },
-                    onAdd = { screen = "add" },
-                    onOpen = { i -> open(all[i]) }
-                )
+                scr == "pl" -> StartScreen(pls, loading, { open(it) }, { screen = "add" }, { pls = pls - it; save(sp, pls) })
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
-                    NetflixBrowse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
+                    Browse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
                 }
             }
         }
@@ -263,8 +243,7 @@ fun Player(c: Ch) {
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
+            .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
         ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
             .build()
@@ -272,35 +251,15 @@ fun Player(c: Ch) {
     DisposableEffect(Unit) { onDispose { ex.release() } }
     DisposableEffect(c) {
         var triedHls = false
-        var firstError = ""
-
-        fun describe(e: PlaybackException): String {
-            val h = e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-            if (h == null) return e.errorCodeName
-            val why = when (h.responseCode) {
-                401, 403 -> "الحساب غير مصرح أو محظور"
-                404 -> "الرابط غير موجود"
-                429, 509 -> "عدد الاتصالات تجاوز الحد، سكر باقي الأجهزة"
-                else -> ""
-            }
-            return "HTTP ${h.responseCode} $why"
-        }
-
         val listener = object : MediaPlayerEvents.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     ex.seekToDefaultPosition(); ex.prepare()
-                    return
-                }
-                if (!triedHls) firstError = describe(error)
-                val httpFail = error.cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-                if (!triedHls && c.type == "live" && !httpFail) {
+                } else if (!triedHls) {
                     triedHls = true
                     ex.setMediaItem(MediaItem.Builder().setUri(c.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
-                    ex.prepare(); ex.playWhenReady = true
-                } else {
-                    problem = "تعذر التشغيل: $firstError"
-                }
+                    ex.prepare()
+                } else problem = "تعذر التشغيل: " + error.errorCodeName
             }
         }
         ex.addListener(listener)
