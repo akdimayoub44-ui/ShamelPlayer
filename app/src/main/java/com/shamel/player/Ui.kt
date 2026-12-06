@@ -81,26 +81,15 @@ fun Browse(
         val all = rows.flatMap { it.second }
         all.firstOrNull { it.logo.isNotEmpty() } ?: all.firstOrNull()
     }
-    val shown = picked ?: featured
-
-    // Debounce: the hero changes only after the user rests on a card for 500ms.
-    var pending by remember { mutableStateOf<Ch?>(null) }
-    LaunchedEffect(pending) {
-        val p = pending
-        if (p != null) {
-            delay(500)
-            onFocus(p)
-        }
-    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val heroHeight = maxHeight * 0.48f
+        val heroHeight = maxHeight * 0.45f
         val cardHeight = maxHeight * 0.28f
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (showHero) item {
-                Hero(shown, shown != null && shown.url in favs, heroHeight, onPlay, onFav)
+                Hero(featured, featured != null && featured.url in favs, heroHeight, onPlay, onFav)
             }
-            items(rows) { row -> MediaRow(row.first, row.second.take(12), cardHeight, { pending = it }, onPlay) }
+            items(rows) { row -> MediaRow(row.first, row.second.take(12), cardHeight, onPlay) }
         }
     }
 }
@@ -171,43 +160,35 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
 }
 
 @Composable
-fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
-    var sel by remember { mutableStateOf(-1) }
+fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Unit) {
     Column {
         Text(title, Modifier.padding(start = 32.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 40.dp, vertical = 24.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp)
         ) {
-            itemsIndexed(items) { i, c ->
+            items(items) { c ->
                 val live = c.type == "live"
-                val side = if (sel < 0) 0 else if (i < sel) -1 else if (i > sel) 1 else 0
-                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, side,
-                    { sel = i; onFocus(c) }) { onPlay(c) }
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight) { onPlay(c) }
             }
         }
     }
 }
 
 @Composable
-fun PCard(c: Ch, w: Dp, h: Dp, side: Int, onFocus: () -> Unit, onClick: () -> Unit) {
+fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.12f else 0.95f, tween(180), label = "card")
-    val tilt by animateFloatAsState(if (f) 0f else side * 16f, tween(180), label = "tilt")
+    val sc by animateFloatAsState(if (f) 1.06f else 1f, tween(120), label = "card")
     val sh = RoundedCornerShape(6.dp)
     val ctx = LocalContext.current
     Box(
         Modifier.size(w, h).zIndex(if (f) 1f else 0f)
-            .graphicsLayer {
-                scaleX = sc; scaleY = sc
-                rotationY = tilt
-                cameraDistance = 14f * density
-            }
+            .graphicsLayer { scaleX = sc; scaleY = sc }
             .clip(sh)
             .background(Color(0xFF1C1C1C))
-            .border(if (f) 3.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
-            .clickable(onClick = onClick).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
+            .border(if (f) 4.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
+            .clickable(onClick = onClick).onFocusChanged { f = it.isFocused }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
         else AsyncImage(
@@ -215,7 +196,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, side: Int, onFocus: () -> Unit, onClick: () -> Un
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
-        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
