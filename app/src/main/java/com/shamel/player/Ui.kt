@@ -165,8 +165,8 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Uni
         Text(title, Modifier.padding(start = 32.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 22.dp)
         ) {
             items(items) { c ->
                 val live = c.type == "live"
@@ -179,15 +179,20 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Uni
 @Composable
 fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.06f else 1f, tween(120), label = "card")
+    val sc by animateFloatAsState(if (f) 1.12f else 1f, tween(140), label = "card")
+    val tilt by animateFloatAsState(if (f) -6f else 0f, tween(140), label = "tilt")
     val sh = RoundedCornerShape(6.dp)
     val ctx = LocalContext.current
     Box(
         Modifier.size(w, h).zIndex(if (f) 1f else 0f)
-            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .graphicsLayer {
+                scaleX = sc; scaleY = sc
+                rotationY = tilt
+                cameraDistance = 14f * density
+            }
             .clip(sh)
             .background(Color(0xFF1C1C1C))
-            .border(if (f) 4.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
+            .border(if (f) 5.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
             .clickable(onClick = onClick).onFocusChanged { f = it.isFocused }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
@@ -196,7 +201,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
-        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)))
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
