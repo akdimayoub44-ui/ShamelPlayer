@@ -83,24 +83,24 @@ fun Browse(
     }
     val shown = picked ?: featured
 
-    // Debounce: push focus to the hero only after the user stops on a card for 400ms.
+    // Debounce: the hero changes only after the user rests on a card for 500ms.
     var pending by remember { mutableStateOf<Ch?>(null) }
     LaunchedEffect(pending) {
         val p = pending
         if (p != null) {
-            delay(400)
+            delay(500)
             onFocus(p)
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val heroHeight = maxHeight * 0.5f
-        val cardHeight = maxHeight * 0.3f
+        val heroHeight = maxHeight * 0.48f
+        val cardHeight = maxHeight * 0.28f
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (showHero) item {
                 Hero(shown, shown != null && shown.url in favs, heroHeight, onPlay, onFav)
             }
-            items(rows) { row -> MediaRow(row.first, row.second.take(15), cardHeight, { pending = it }, onPlay) }
+            items(rows) { row -> MediaRow(row.first, row.second.take(12), cardHeight, { pending = it }, onPlay) }
         }
     }
 }
@@ -132,7 +132,7 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> 
             )
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, .3f to Color.Black.copy(.85f), .75f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black)))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.5f).padding(start = 24.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.5f).padding(start = 32.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(c.name.uppercase(), fontSize = 28.sp, lineHeight = 31.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("HD", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(.85f),
@@ -172,30 +172,38 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
 
 @Composable
 fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
+    var sel by remember { mutableStateOf(-1) }
     Column {
-        Text(title, Modifier.padding(start = 28.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
+        Text(title, Modifier.padding(start = 32.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 40.dp, vertical = 24.dp)
         ) {
-            items(items) { c ->
+            itemsIndexed(items) { i, c ->
                 val live = c.type == "live"
-                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, { onFocus(c) }) { onPlay(c) }
+                val side = if (sel < 0) 0 else if (i < sel) -1 else if (i > sel) 1 else 0
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, side,
+                    { sel = i; onFocus(c) }) { onPlay(c) }
             }
         }
     }
 }
 
 @Composable
-fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
+fun PCard(c: Ch, w: Dp, h: Dp, side: Int, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.08f else 1f, tween(150), label = "card")
-    val sh = RoundedCornerShape(4.dp)
+    val sc by animateFloatAsState(if (f) 1.12f else 0.95f, tween(180), label = "card")
+    val tilt by animateFloatAsState(if (f) 0f else side * 16f, tween(180), label = "tilt")
+    val sh = RoundedCornerShape(6.dp)
     val ctx = LocalContext.current
     Box(
         Modifier.size(w, h).zIndex(if (f) 1f else 0f)
-            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .graphicsLayer {
+                scaleX = sc; scaleY = sc
+                rotationY = tilt
+                cameraDistance = 14f * density
+            }
             .clip(sh)
             .background(Color(0xFF1C1C1C))
             .border(if (f) 3.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
@@ -207,6 +215,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
+        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
