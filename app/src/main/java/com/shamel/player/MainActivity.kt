@@ -262,7 +262,9 @@ fun Player(c: Ch) {
     var problem by remember(c) { mutableStateOf("") }
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
         ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
             .build()
@@ -270,15 +272,35 @@ fun Player(c: Ch) {
     DisposableEffect(Unit) { onDispose { ex.release() } }
     DisposableEffect(c) {
         var triedHls = false
+        var firstError = ""
+
+        fun describe(e: PlaybackException): String {
+            val h = e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+            if (h == null) return e.errorCodeName
+            val why = when (h.responseCode) {
+                401, 403 -> "الحساب غير مصرح أو محظور"
+                404 -> "الرابط غير موجود"
+                429, 509 -> "عدد الاتصالات تجاوز الحد، سكر باقي الأجهزة"
+                else -> ""
+            }
+            return "HTTP ${h.responseCode} $why"
+        }
+
         val listener = object : MediaPlayerEvents.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     ex.seekToDefaultPosition(); ex.prepare()
-                } else if (!triedHls) {
+                    return
+                }
+                if (!triedHls) firstError = describe(error)
+                val httpFail = error.cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                if (!triedHls && c.type == "live" && !httpFail) {
                     triedHls = true
                     ex.setMediaItem(MediaItem.Builder().setUri(c.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
-                    ex.prepare()
-                } else problem = "تعذر التشغيل: " + error.errorCodeName
+                    ex.prepare(); ex.playWhenReady = true
+                } else {
+                    problem = "تعذر التشغيل: $firstError"
+                }
             }
         }
         ex.addListener(listener)
