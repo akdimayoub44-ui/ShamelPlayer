@@ -1,6 +1,8 @@
 package com.shamel.player
 
 import android.content.SharedPreferences
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -79,15 +81,26 @@ fun Browse(
         val all = rows.flatMap { it.second }
         all.firstOrNull { it.logo.isNotEmpty() } ?: all.firstOrNull()
     }
+    val shown = picked ?: featured
+
+    // Debounce: push focus to the hero only after the user stops on a card for 400ms.
+    var pending by remember { mutableStateOf<Ch?>(null) }
+    LaunchedEffect(pending) {
+        val p = pending
+        if (p != null) {
+            delay(400)
+            onFocus(p)
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = maxHeight * 0.5f
         val cardHeight = maxHeight * 0.3f
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (showHero) item {
-                Hero(featured, featured != null && featured.url in favs, heroHeight, onPlay, onFav)
+                Hero(shown, shown != null && shown.url in favs, heroHeight, onPlay, onFav)
             }
-            items(rows) { row -> MediaRow(row.first, row.second.take(15), cardHeight, onPlay) }
+            items(rows) { row -> MediaRow(row.first, row.second.take(15), cardHeight, { pending = it }, onPlay) }
         }
     }
 }
@@ -96,8 +109,10 @@ fun Browse(
 fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> Unit) {
     var details by remember { mutableStateOf<Ch?>(null) }
     val watchFocus = remember { FocusRequester() }
-    LaunchedEffect(c?.url) {
-        if (c != null) {
+    var focusAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(c != null) {
+        if (c != null && !focusAsked) {
+            focusAsked = true
             delay(300)
             try { watchFocus.requestFocus() } catch (e: Exception) { }
         }
@@ -156,32 +171,35 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
 }
 
 @Composable
-fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onPlay: (Ch) -> Unit) {
+fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
     Column {
-        Text(title, Modifier.padding(start = 24.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
+        Text(title, Modifier.padding(start = 28.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp)
         ) {
             items(items) { c ->
                 val live = c.type == "live"
-                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight) { onPlay(c) }
+                PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight, { onFocus(c) }) { onPlay(c) }
             }
         }
     }
 }
 
 @Composable
-fun PCard(c: Ch, w: Dp, h: Dp, onClick: () -> Unit) {
+fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.08f else 1f, tween(150), label = "card")
     val sh = RoundedCornerShape(4.dp)
     val ctx = LocalContext.current
     Box(
-        Modifier.size(w, h).clip(sh)
+        Modifier.size(w, h).zIndex(if (f) 1f else 0f)
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(sh)
             .background(Color(0xFF1C1C1C))
-            .border(if (f) 4.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
-            .clickable(onClick = onClick).onFocusChanged { f = it.isFocused }
+            .border(if (f) 3.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
+            .clickable(onClick = onClick).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
         else AsyncImage(
