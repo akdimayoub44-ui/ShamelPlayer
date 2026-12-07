@@ -5,11 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,10 +15,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -35,7 +29,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         val log = getSharedPreferences("crash", 0)
+        val auth = getSharedPreferences("auth", 0)
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             log.edit().putString("e", android.util.Log.getStackTraceString(e)).commit()
@@ -65,7 +59,8 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(BG)) {
                     var crash by remember { mutableStateOf(log.getString("e", null)) }
                     val text = crash
-                    if (text == null) App()
+                    var logged by remember { mutableStateOf(auth.getBoolean("logged", false)) }
+                    if (text == null) { if (logged) App() else LoginScreen(auth) { logged = true } }
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Button({ log.edit().remove("e").apply(); crash = null }) { Text("متابعة") }
                         Text(text.take(3000), color = Color.White, fontSize = 11.sp)
@@ -212,24 +207,39 @@ fun GradBtn(t: String, onClick: () -> Unit) {
 
 @Composable
 fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
-    var xt by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(0) }
     var name by remember { mutableStateOf("") }; var url by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }; var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }
+    var portal by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+    val mac = remember { deviceMac(android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "shamel") }
     val sh = RoundedCornerShape(16.dp); val fm = Modifier.fillMaxWidth()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("＋  New playlist", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("+  New playlist", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!xt, { xt = false }, { Text("M3U URL") }); FilterChip(xt, { xt = true }, { Text("Xtream Codes") })
+            FilterChip(mode == 0, { mode = 0 }, { Text("M3U URL") })
+            FilterChip(mode == 1, { mode = 1 }, { Text("Xtream Codes") })
+            FilterChip(mode == 2, { mode = 2 }, { Text("MAC / Portal") })
         }
         OutlinedTextField(name, { name = it }, label = { Text("Name") }, shape = sh, modifier = fm)
-        if (!xt) OutlinedTextField(url, { url = it }, label = { Text("M3U URL") }, shape = sh, modifier = fm)
-        else {
-            OutlinedTextField(host, { host = it }, label = { Text("Server (http://host:port)") }, shape = sh, modifier = fm)
-            OutlinedTextField(user, { user = it }, label = { Text("Username") }, shape = sh, modifier = fm)
-            OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, shape = sh, modifier = fm)
+        when (mode) {
+            0 -> OutlinedTextField(url, { url = it }, label = { Text("M3U URL") }, shape = sh, modifier = fm)
+            1 -> {
+                OutlinedTextField(host, { host = it }, label = { Text("Server (http://host:port)") }, shape = sh, modifier = fm)
+                OutlinedTextField(user, { user = it }, label = { Text("Username") }, shape = sh, modifier = fm)
+                OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, shape = sh, modifier = fm)
+            }
+            else -> {
+                OutlinedTextField(portal, { portal = it }, label = { Text("Portal URL (http://host/c/)") }, shape = sh, modifier = fm)
+                Text("MAC: $mac", color = Color.White.copy(.8f), fontSize = 14.sp)
+            }
         }
         GradBtn("Save") {
-            val u = if (xt) "${host.trim().trimEnd('/')}/get.php?username=${user.trim()}&password=${pass.trim()}&type=m3u_plus&output=ts" else url.trim()
+            val u = when (mode) {
+                0 -> url.trim()
+                1 -> "${host.trim().trimEnd('/')}/get.php?username=${user.trim()}&password=${pass.trim()}&type=m3u_plus&output=ts"
+                else -> if (portal.isBlank()) "" else "${portal.trim().trimEnd('/')}/../get.php?mac=$mac&type=m3u_plus"
+            }
             if (u.isNotEmpty()) onSave(Pl(name.ifBlank { "Playlist" }, u))
         }
         TextButton(onClick = onCancel, modifier = fm) { Text("Cancel") }
@@ -268,7 +278,7 @@ fun Player(c: Ch) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ PlayerView(it).apply { player = ex; keepScreenOn = true } }, Modifier.fillMaxSize())
-        Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, maxLines = 1)
+        Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, maxLines = 1)
         if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
     }
 }
