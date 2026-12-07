@@ -5,8 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,8 +19,10 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -28,6 +35,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +82,6 @@ fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
     val uas = listOf(
         "okhttp/4.12.0", "Dalvik/2.1.0 (Linux; U; Android 13)", "IBOPlayer",
         "Lavf/60.3.100", "VLC/3.0.18 LibVLC/3.0.18",
-        "TiviMate/4.7.0", "Smarters Player", "IPTVSmartersPro", "ExoPlayerLib/2.18.7",
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     )
     for (base in urls) for (ua in uas) {
@@ -87,7 +94,7 @@ fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
                 val code = c.responseCode
                 if (code in 300..399) { url = URL(URL(url), c.getHeaderField("Location")).toString(); continue }
                 if (code == 200) return c.inputStream.bufferedReader().use(read)
-                last = "HTTP $code (" + ua.take(12) + ")"; break
+                last = "HTTP $code"; break
             } catch (e: Exception) { last = e.javaClass.simpleName + ": " + (e.message ?: ""); break }
         }
     }
@@ -117,6 +124,13 @@ fun load(sp: SharedPreferences): List<Pl> {
 fun save(sp: SharedPreferences, l: List<Pl>) {
     val a = JSONArray(); l.forEach { a.put(JSONObject().put("n", it.name).put("u", it.url)) }
     sp.edit().putString("pl", a.toString()).apply()
+}
+
+fun deviceMac(ctx: android.content.Context): String {
+    val id = android.provider.Settings.Secure.getString(
+        ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+    ) ?: "000000000000"
+    return id.uppercase().padEnd(12, '0').take(12).chunked(2).joinToString(":")
 }
 
 fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q: String): List<Pair<String, List<Ch>>> {
@@ -179,11 +193,16 @@ fun App() {
         Column(Modifier.fillMaxSize().padding(start = if (full) 0.dp else 20.dp, end = if (full) 0.dp else 20.dp, top = if (full) 0.dp else 56.dp)) {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
-                scr == "pl" -> StartScreen(pls, loading, { open(it) }, { screen = "add" }, { pls = pls - it; save(sp, pls) })
+                scr == "pl" -> PlaylistsScreen(
+                    mac = remember { deviceMac(ctx) },
+                    playlists = pls.map { PlaylistItem(it.name, it.url.substringAfter("://").substringBefore("/").take(40)) },
+                    onAdd = { screen = "add" },
+                    onOpen = { i -> open(pls[i]) }
+                )
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
                     if (scr == "search") OutlinedTextField(q, { q = it }, placeholder = { Text("ابحث عن فيلم أو مسلسل ...") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
-                    Browse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
+                    NetflixBrowse(rows, hero, favs, full, { hero = it }, { start(it) }, { toggleFav(it) })
                 }
             }
         }
@@ -209,7 +228,7 @@ fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
     var host by remember { mutableStateOf("") }; var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }
     val sh = RoundedCornerShape(16.dp); val fm = Modifier.fillMaxWidth()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("+  New playlist", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("＋  New playlist", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!xt, { xt = false }, { Text("M3U URL") }); FilterChip(xt, { xt = true }, { Text("Xtream Codes") })
         }
@@ -234,7 +253,6 @@ fun Player(c: Ch) {
     var problem by remember(c) { mutableStateOf("") }
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
             .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
         ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
@@ -260,7 +278,7 @@ fun Player(c: Ch) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ PlayerView(it).apply { player = ex; keepScreenOn = true } }, Modifier.fillMaxSize())
-        Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, maxLines = 1)
+        Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, maxLines = 1)
         if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
     }
 }
