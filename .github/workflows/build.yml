@@ -11,12 +11,14 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
-      - name: Embed playlist
+      - name: Embed playlist and password hash
         env:
           BUILTIN_M3U: ${{ secrets.BUILTIN_M3U }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: |
           mkdir -p app/src/main/assets
           printf '%s' "$BUILTIN_M3U" > app/src/main/assets/builtin.txt
+          printf '%s' "$APP_PASSWORD" | sha256sum | cut -d' ' -f1 > app/src/main/assets/gate.txt
       - run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with: { name: ShamelPlayer-apk, path: app/build/outputs/apk/debug/app-debug.apk }
