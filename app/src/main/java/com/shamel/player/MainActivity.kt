@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,7 +47,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         val log = getSharedPreferences("crash", 0)
-        val auth = getSharedPreferences("auth", 0)
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             log.edit().putString("e", android.util.Log.getStackTraceString(e)).commit()
@@ -59,8 +57,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(BG)) {
                     var crash by remember { mutableStateOf(log.getString("e", null)) }
                     val text = crash
-                    var logged by remember { mutableStateOf(auth.getBoolean("logged", false)) }
-                    if (text == null) { if (logged) App() else LoginScreen(auth) { logged = true } }
+                    if (text == null) App()
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Button({ log.edit().remove("e").apply(); crash = null }) { Text("متابعة") }
                         Text(text.take(3000), color = Color.White, fontSize = 11.sp)
@@ -207,39 +204,24 @@ fun GradBtn(t: String, onClick: () -> Unit) {
 
 @Composable
 fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
-    var mode by remember { mutableStateOf(0) }
+    var xt by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }; var url by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }; var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }
-    var portal by remember { mutableStateOf("") }
-    val ctx = LocalContext.current
-    val mac = remember { deviceMac(android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "shamel") }
     val sh = RoundedCornerShape(16.dp); val fm = Modifier.fillMaxWidth()
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("+  New playlist", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(mode == 0, { mode = 0 }, { Text("M3U URL") })
-            FilterChip(mode == 1, { mode = 1 }, { Text("Xtream Codes") })
-            FilterChip(mode == 2, { mode = 2 }, { Text("MAC / Portal") })
+            FilterChip(!xt, { xt = false }, { Text("M3U URL") }); FilterChip(xt, { xt = true }, { Text("Xtream Codes") })
         }
         OutlinedTextField(name, { name = it }, label = { Text("Name") }, shape = sh, modifier = fm)
-        when (mode) {
-            0 -> OutlinedTextField(url, { url = it }, label = { Text("M3U URL") }, shape = sh, modifier = fm)
-            1 -> {
-                OutlinedTextField(host, { host = it }, label = { Text("Server (http://host:port)") }, shape = sh, modifier = fm)
-                OutlinedTextField(user, { user = it }, label = { Text("Username") }, shape = sh, modifier = fm)
-                OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, shape = sh, modifier = fm)
-            }
-            else -> {
-                OutlinedTextField(portal, { portal = it }, label = { Text("Portal URL (http://host/c/)") }, shape = sh, modifier = fm)
-                Text("MAC: $mac", color = Color.White.copy(.8f), fontSize = 14.sp)
-            }
+        if (!xt) OutlinedTextField(url, { url = it }, label = { Text("M3U URL") }, shape = sh, modifier = fm)
+        else {
+            OutlinedTextField(host, { host = it }, label = { Text("Server (http://host:port)") }, shape = sh, modifier = fm)
+            OutlinedTextField(user, { user = it }, label = { Text("Username") }, shape = sh, modifier = fm)
+            OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, shape = sh, modifier = fm)
         }
         GradBtn("Save") {
-            val u = when (mode) {
-                0 -> url.trim()
-                1 -> "${host.trim().trimEnd('/')}/get.php?username=${user.trim()}&password=${pass.trim()}&type=m3u_plus&output=ts"
-                else -> if (portal.isBlank()) "" else "${portal.trim().trimEnd('/')}/../get.php?mac=$mac&type=m3u_plus"
-            }
+            val u = if (xt) "${host.trim().trimEnd('/')}/get.php?username=${user.trim()}&password=${pass.trim()}&type=m3u_plus&output=ts" else url.trim()
             if (u.isNotEmpty()) onSave(Pl(name.ifBlank { "Playlist" }, u))
         }
         TextButton(onClick = onCancel, modifier = fm) { Text("Cancel") }
