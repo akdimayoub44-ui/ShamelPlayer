@@ -16,6 +16,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -95,7 +97,6 @@ fun Browse(
         }
     }
 
-    // Initial focus goes to the first card of the first row, so DOWN from the tabs always works.
     val firstCard = remember { FocusRequester() }
     LaunchedEffect(rows) {
         delay(400)
@@ -165,6 +166,7 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier.height(40.dp).clip(shape).background(if (focused) Color.White else fill)
+            .border(if (focused) 3.dp else 0.dp, if (focused) Red else Color.Transparent, shape)
             .clickable(onClick = onClick).onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
@@ -184,8 +186,8 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, firstFocus: FocusRe
         Text(title, Modifier.padding(start = 32.dp, top = 6.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White, maxLines = 1)
         LazyRow(
             Modifier.fillMaxWidth(), state = state,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 22.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 40.dp, vertical = 26.dp)
         ) {
             itemsIndexed(items) { i, c ->
                 val live = c.type == "live"
@@ -200,8 +202,8 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, firstFocus: FocusRe
 @Composable
 fun PCard(c: Ch, w: Dp, h: Dp, mod: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.08f else 1f, tween(140), label = "card")
-    val sh = RoundedCornerShape(6.dp)
+    val sc by animateFloatAsState(if (f) 1.1f else 1f, tween(140), label = "card")
+    val sh = RoundedCornerShape(8.dp)
     val ctx = LocalContext.current
     Box(
         mod.size(w, h).zIndex(if (f) 1f else 0f)
@@ -212,13 +214,23 @@ fun PCard(c: Ch, w: Dp, h: Dp, mod: Modifier, onFocus: () -> Unit, onClick: () -
             .drawWithContent {
                 drawContent()
                 if (f) {
-                    val sw = 6.dp.toPx()
+                    // Thick red frame
+                    val sw = 8.dp.toPx()
+                    drawRoundRect(
+                        color = Red,
+                        topLeft = Offset(sw / 2, sw / 2),
+                        size = Size(size.width - sw, size.height - sw),
+                        cornerRadius = CornerRadius(8.dp.toPx()),
+                        style = Stroke(width = sw)
+                    )
+                    // Thin white inner line so it stays visible on red posters
+                    val iw = 2.dp.toPx()
                     drawRoundRect(
                         color = Color.White,
-                        topLeft = androidx.compose.ui.geometry.Offset(sw / 2, sw / 2),
-                        size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
-                        cornerRadius = CornerRadius(6.dp.toPx()),
-                        style = Stroke(width = sw)
+                        topLeft = Offset(sw + iw / 2, sw + iw / 2),
+                        size = Size(size.width - 2 * sw - iw, size.height - 2 * sw - iw),
+                        cornerRadius = CornerRadius(4.dp.toPx()),
+                        style = Stroke(width = iw)
                     )
                 }
             }
@@ -229,7 +241,7 @@ fun PCard(c: Ch, w: Dp, h: Dp, mod: Modifier, onFocus: () -> Unit, onClick: () -
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
-        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)))
+        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
