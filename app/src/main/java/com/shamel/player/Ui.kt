@@ -11,10 +11,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -83,24 +86,32 @@ fun Browse(
     }
     val shown = picked ?: featured
 
-    // Netflix-style: hero changes only after the user rests on a card for 350ms.
     var pending by remember { mutableStateOf<Ch?>(null) }
     LaunchedEffect(pending) {
         val p = pending
         if (p != null) {
-            delay(350)
+            delay(500)
             onFocus(p)
         }
     }
 
+    // Initial focus goes to the first card of the first row, so DOWN from the tabs always works.
+    val firstCard = remember { FocusRequester() }
+    LaunchedEffect(rows) {
+        delay(400)
+        try { firstCard.requestFocus() } catch (e: Exception) { }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val heroHeight = maxHeight * 0.46f
+        val heroHeight = maxHeight * 0.42f
         val cardHeight = maxHeight * 0.28f
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (showHero) 0.dp else 56.dp, bottom = 24.dp)) {
             if (showHero) item {
                 Hero(shown, shown != null && shown.url in favs, heroHeight, onPlay, onFav)
             }
-            items(rows) { row -> MediaRow(row.first, row.second.take(15), cardHeight, { pending = it }, onPlay) }
+            itemsIndexed(rows) { ri, row ->
+                MediaRow(row.first, row.second.take(10), cardHeight, if (ri == 0) firstCard else null, { pending = it }, onPlay)
+            }
         }
     }
 }
@@ -108,15 +119,6 @@ fun Browse(
 @Composable
 fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> Unit) {
     var details by remember { mutableStateOf<Ch?>(null) }
-    val watchFocus = remember { FocusRequester() }
-    var focusAsked by remember { mutableStateOf(false) }
-    LaunchedEffect(c != null) {
-        if (c != null && !focusAsked) {
-            focusAsked = true
-            delay(300)
-            try { watchFocus.requestFocus() } catch (e: Exception) { }
-        }
-    }
     val ctx = LocalContext.current
     Box(Modifier.fillMaxWidth().height(height).background(Color.Black)) {
         if (c == null) {
@@ -124,7 +126,7 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> 
         } else {
             val live = c.type == "live"
             AsyncImage(
-                ImageRequest.Builder(ctx).data(c.logo.ifEmpty { null }).size(800, 450).crossfade(true).build(), null,
+                ImageRequest.Builder(ctx).data(c.logo.ifEmpty { null }).size(800, 450).crossfade(false).build(), null,
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (live) .45f else .8f)
                     .padding(if (live) 24.dp else 0.dp),
                 contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
@@ -140,7 +142,7 @@ fun Hero(c: Ch?, fav: Boolean, height: Dp, onPlay: (Ch) -> Unit, onFav: (Ch) -> 
                     Text("${c.group}  •  ${c.type.uppercase()}", fontSize = 12.sp, color = Color.White.copy(.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HeroButton("▶  Watch now", Color.White, Color.Black, Modifier.focusRequester(watchFocus)) { onPlay(c) }
+                    HeroButton("▶  Watch now", Color.White, Color.Black) { onPlay(c) }
                     HeroButton("ⓘ  More details", Color(0xCC333333), Color.White) { details = c }
                 }
             }
@@ -163,7 +165,6 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier.height(40.dp).clip(shape).background(if (focused) Color.White else fill)
-            .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
             .clickable(onClick = onClick).onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
@@ -171,10 +172,9 @@ fun HeroButton(label: String, fill: Color, ink: Color, modifier: Modifier = Modi
 }
 
 @Composable
-fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
+fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, firstFocus: FocusRequester?, onFocus: (Ch) -> Unit, onPlay: (Ch) -> Unit) {
     val state = rememberLazyListState()
     var sel by remember { mutableStateOf(-1) }
-    // Smoothly slide the row so the selected card stays near the left, like Netflix.
     LaunchedEffect(sel) {
         if (sel >= 0) {
             try { state.animateScrollToItem((sel - 1).coerceAtLeast(0)) } catch (e: Exception) { }
@@ -190,6 +190,7 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Un
             itemsIndexed(items) { i, c ->
                 val live = c.type == "live"
                 PCard(c, if (live) cardHeight * 1.5f else cardHeight * 0.7f, cardHeight,
+                    if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
                     { sel = i; onFocus(c) }) { onPlay(c) }
             }
         }
@@ -197,26 +198,38 @@ fun MediaRow(title: String, items: List<Ch>, cardHeight: Dp, onFocus: (Ch) -> Un
 }
 
 @Composable
-fun PCard(c: Ch, w: Dp, h: Dp, onFocus: () -> Unit, onClick: () -> Unit) {
+fun PCard(c: Ch, w: Dp, h: Dp, mod: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.1f else 1f, tween(160), label = "card")
+    val sc by animateFloatAsState(if (f) 1.08f else 1f, tween(140), label = "card")
     val sh = RoundedCornerShape(6.dp)
     val ctx = LocalContext.current
     Box(
-        Modifier.size(w, h).zIndex(if (f) 1f else 0f)
+        mod.size(w, h).zIndex(if (f) 1f else 0f)
             .graphicsLayer { scaleX = sc; scaleY = sc }
             .clip(sh)
             .background(Color(0xFF1C1C1C))
-            .border(if (f) 4.dp else 0.dp, if (f) Color.White else Color.Transparent, sh)
             .clickable(onClick = onClick).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
+            .drawWithContent {
+                drawContent()
+                if (f) {
+                    val sw = 6.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(sw / 2, sw / 2),
+                        size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
+                        cornerRadius = CornerRadius(6.dp.toPx()),
+                        style = Stroke(width = sw)
+                    )
+                }
+            }
     ) {
         if (c.logo.isEmpty()) Text(c.name.take(1).uppercase(), Modifier.align(Alignment.Center), fontSize = 34.sp, fontWeight = FontWeight.Black, color = Color.White.copy(.85f))
         else AsyncImage(
-            ImageRequest.Builder(ctx).data(c.logo).size(300, 450).crossfade(false).build(), null,
+            ImageRequest.Builder(ctx).data(c.logo).size(240, 360).crossfade(false).build(), null,
             Modifier.fillMaxSize().padding(if (c.type == "live") 10.dp else 0.dp),
             contentScale = if (c.type == "live") ContentScale.Fit else ContentScale.Crop
         )
-        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        if (!f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)))
         Text(c.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 8.dp, vertical = 5.dp),
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
     }
