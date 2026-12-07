@@ -50,23 +50,23 @@ fun StartScreen(pls: List<Pl>, loading: Boolean, onOpen: (Pl) -> Unit, onAdd: ()
             ) {
                 Column(
                     Modifier.weight(.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("SHAMEL", fontSize = 50.sp, fontWeight = FontWeight.Black, color = Color.White)
                     Box(Modifier.width(64.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Red))
-                    Text("P L A Y E R", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(.6f))
-                    Spacer(Modifier.height(10.dp))
+                    Text("Movies. Series. Live TV.", fontSize = 14.sp, color = Color.White.copy(.65f))
+                    Spacer(Modifier.height(8.dp))
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(Color.White.copy(alpha = 0.05f))
                             .border(1.dp, Color.White.copy(.12f), RoundedCornerShape(16.dp))
                             .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
-                        Text("DEVICE ID (MAC)", fontSize = 10.sp, color = Color.White.copy(.5f))
+                        Text("DEVICE ID", fontSize = 10.sp, color = Color.White.copy(.5f))
                         Spacer(Modifier.height(4.dp))
                         Text(mac, fontSize = 20.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
                     }
-                    StartItem("+  Add playlist", Red, Modifier.focusRequester(first), onAdd)
+                    StartItem("+  Add playlist  (M3U / Xtream)", Red, Modifier.focusRequester(first), onAdd)
                 }
                 Column(Modifier.weight(.62f).fillMaxHeight()) {
                     Text("My Playlists", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -85,7 +85,7 @@ fun StartScreen(pls: List<Pl>, loading: Boolean, onOpen: (Pl) -> Unit, onAdd: ()
                                 Text("+", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Red)
                             }
                             Text("No playlists yet", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text("Add an M3U or Xtream playlist to start watching.", fontSize = 13.sp, color = Color.White.copy(.6f))
+                            Text("Add an M3U link or Xtream Codes to start watching.", fontSize = 13.sp, color = Color.White.copy(.6f))
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp)) {
