@@ -31,6 +31,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayerEvents
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -126,6 +127,11 @@ fun save(sp: SharedPreferences, l: List<Pl>) {
     sp.edit().putString("pl", a.toString()).apply()
 }
 
+fun builtin(ctx: android.content.Context): Pl? = try {
+    val u = ctx.assets.open("builtin.txt").bufferedReader().use { it.readText() }.trim()
+    if (u.startsWith("http")) Pl("Shamel", u) else null
+} catch (e: Exception) { null }
+
 fun deviceMac(ctx: android.content.Context): String {
     val id = android.provider.Settings.Secure.getString(
         ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
@@ -150,12 +156,33 @@ fun buildRows(l: List<Ch>, s: String, favs: Set<String>, recent: List<String>, q
     }
 }
 
+/** Xtream live: host/user/pass/ID(.ts) or host/live/user/pass/ID(.ts) -> host/live/user/pass/ID.m3u8 */
+fun toHls(url: String): String? {
+    val m = Regex("^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\\d+)(?:\\.ts|\\.m3u8)?\$").find(url) ?: return null
+    val (host, user, pass, id) = m.destructured
+    return "$host/live/$user/$pass/$id.m3u8"
+}
+
+fun playError(e: PlaybackException): String {
+    val h = e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+        ?: return e.errorCodeName
+    val why = when (h.responseCode) {
+        401, 403 -> "الحساب غير مصرح أو محظور"
+        404 -> "الرابط غير موجود"
+        409, 429, 509 -> "عدد الاتصالات تجاوز الحد، سكر باقي الأجهزة"
+        else -> ""
+    }
+    return "HTTP ${h.responseCode} $why"
+}
+
 @Composable
 fun App() {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("p", 0) }
     val scope = rememberCoroutineScope()
     var pls by remember { mutableStateOf(load(sp)) }
+    val built = remember { builtin(ctx) }
+    val all = remember(pls) { listOfNotNull(built) + pls }
     var favs by remember { mutableStateOf(sp.getStringSet("f", emptySet())!!.toSet()) }
     var recent by remember { mutableStateOf(loadRecent(sp)) }
     var chs by remember { mutableStateOf<List<Ch>?>(null) }
@@ -195,9 +222,11 @@ fun App() {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
                 scr == "pl" -> PlaylistsScreen(
                     mac = remember { deviceMac(ctx) },
-                    playlists = pls.map { PlaylistItem(it.name, it.url.substringAfter("://").substringBefore("/").take(40)) },
+                    playlists = all.map {
+                        PlaylistItem(it.name, if (it === built) "Built-in" else it.url.substringAfter("://").substringBefore("/").take(40))
+                    },
                     onAdd = { screen = "add" },
-                    onOpen = { i -> open(pls[i]) }
+                    onOpen = { i -> open(all[i]) }
                 )
                 else -> {
                     val rows = remember(list, scr, favs, recent, q) { buildRows(list!!, scr, favs, recent, q) }
@@ -251,34 +280,82 @@ fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
 fun Player(c: Ch) {
     val ctx = LocalContext.current
     var problem by remember(c) { mutableStateOf("") }
+    var reconnecting by remember(c) { mutableStateOf(false) }
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20000).setReadTimeoutMs(30000)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20000, 60000, 3000, 6000)
+            .build()
         ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
             .build()
     }
     DisposableEffect(Unit) { onDispose { ex.release() } }
     DisposableEffect(c) {
-        var triedHls = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val live = c.type == "live"
+        val sources = if (live) listOfNotNull(toHls(c.url), c.url).distinct() else listOf(c.url)
+        var idx = 0
+        var retries = 0
+        var firstError = ""
+
+        fun playCurrent() {
+            val u = sources[idx]
+            val item = if (u.endsWith(".m3u8"))
+                MediaItem.Builder().setUri(u).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            else MediaItem.fromUri(u)
+            ex.setMediaItem(item); ex.prepare(); ex.playWhenReady = true
+        }
+
+        fun retryLater() {
+            retries++
+            reconnecting = true
+            val wait = minOf(1000L * retries, 5000L)
+            handler.postDelayed({ playCurrent() }, wait)
+        }
+
         val listener = object : MediaPlayerEvents.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     ex.seekToDefaultPosition(); ex.prepare()
-                } else if (!triedHls) {
-                    triedHls = true
-                    ex.setMediaItem(MediaItem.Builder().setUri(c.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
-                    ex.prepare()
-                } else problem = "تعذر التشغيل: " + error.errorCodeName
+                    return
+                }
+                if (firstError.isEmpty()) firstError = playError(error)
+                val httpFail = error.cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                if (live && idx < sources.size - 1) {
+                    idx++; playCurrent()
+                } else if (live && !httpFail && retries < 15) {
+                    retryLater()
+                } else {
+                    reconnecting = false
+                    problem = "تعذر التشغيل: $firstError"
+                }
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == MediaPlayerEvents.STATE_READY) {
+                    retries = 0; reconnecting = false; problem = ""
+                }
+                if (state == MediaPlayerEvents.STATE_ENDED && live && retries < 30) {
+                    retryLater()
+                }
             }
         }
         ex.addListener(listener)
-        ex.setMediaItem(MediaItem.fromUri(c.url)); ex.prepare(); ex.playWhenReady = true
-        onDispose { ex.removeListener(listener) }
+        playCurrent()
+        onDispose {
+            handler.removeCallbacksAndMessages(null)
+            ex.removeListener(listener)
+        }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ PlayerView(it).apply { player = ex; keepScreenOn = true } }, Modifier.fillMaxSize())
         Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, maxLines = 1)
+        if (reconnecting && problem.isEmpty()) Text("إعادة الاتصال...", Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.6f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
         if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
     }
 }
