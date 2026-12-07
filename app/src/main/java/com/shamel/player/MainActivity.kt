@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(BG)) {
                     var crash by remember { mutableStateOf(log.getString("e", null)) }
                     val text = crash
-                    if (text == null) App()
+                    if (text == null) PasswordGate { App() }
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Button({ log.edit().remove("e").apply(); crash = null }) { Text("متابعة") }
                         Text(text.take(3000), color = Color.White, fontSize = 11.sp)
