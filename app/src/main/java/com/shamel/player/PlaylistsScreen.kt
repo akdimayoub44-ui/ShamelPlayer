@@ -43,6 +43,8 @@ private val accents = listOf(
 @Composable
 fun PlaylistsScreen(
     mac: String,
+    deviceKey: String,
+    note: String,
     playlists: List<PlaylistItem>,
     onAdd: () -> Unit,
     onOpen: (Int) -> Unit
@@ -94,6 +96,15 @@ fun PlaylistsScreen(
                             mac, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace, letterSpacing = 2.sp
                         )
+                        Text(
+                            "DEVICE KEY", color = Color.White.copy(.55f),
+                            fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            deviceKey, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace, letterSpacing = 2.sp
+                        )
+                        if (note.isNotEmpty()) Text(note, color = Color(0xFFFF6B6B), fontSize = 11.sp)
                     }
                 }
 
