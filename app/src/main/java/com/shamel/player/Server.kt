@@ -13,7 +13,8 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
+import java.math.BigInteger
+import java.security.MessageDigest
 
 const val SITE_URL = "https://shamel.solor482.workers.dev"
 
@@ -22,10 +23,14 @@ data class Account(val status: String, val expires: Long?, val playlists: List<P
         get() = status == "expired" || (expires != null && System.currentTimeMillis() >= expires)
 }
 
-/** 6 digit key, created once and kept on the device. */
-fun deviceKey(sp: SharedPreferences): String {
+/** 6 digit key. Derived from the device ID, so it stays the same after reinstalling the app. */
+fun deviceKey(ctx: android.content.Context, sp: SharedPreferences): String {
     sp.getString("dk", null)?.let { return it }
-    val k = (100000 + SecureRandom().nextInt(900000)).toString()
+    val id = android.provider.Settings.Secure.getString(
+        ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+    ) ?: "shamel"
+    val h = MessageDigest.getInstance("SHA-256").digest("shamel-key:$id".toByteArray())
+    val k = (100000 + BigInteger(1, h).mod(BigInteger.valueOf(900000)).toInt()).toString()
     sp.edit().putString("dk", k).apply()
     return k
 }

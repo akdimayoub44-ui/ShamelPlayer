@@ -183,7 +183,7 @@ fun App() {
     var pls by remember { mutableStateOf(load(sp)) }
     val built = remember { builtin(ctx) }
     val mac = remember { deviceMac(ctx) }
-    val key = remember { deviceKey(sp) }
+    val key = remember { deviceKey(ctx, sp) }
     var account by remember { mutableStateOf(cachedAccount(sp)) }
     var syncError by remember { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
