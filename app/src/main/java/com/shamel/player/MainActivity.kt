@@ -37,6 +37,16 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.media3.common.VideoSize
+import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -229,7 +239,17 @@ fun App() {
     if (account?.expired == true) { ExpiredScreen(mac, key, syncError) { refresh++ }; return }
     if (welcome) { WelcomeScreen(account, mac, key, syncError) { welcome = false }; return }
     val cur = play
-    if (cur != null) { Player(cur); return }
+    if (cur != null) {
+        val siblings = remember(chs, cur.group, cur.type) {
+            chs?.filter { it.type == cur.type && it.group == cur.group } ?: emptyList()
+        }
+        fun step(d: Int) {
+            val i = siblings.indexOfFirst { it.url == cur.url }
+            if (i >= 0 && siblings.size > 1) start(siblings[(i + d + siblings.size) % siblings.size])
+        }
+        Player(cur, cur.url in favs, { toggleFav(cur) }, { step(-1) }, { step(1) }, { play = null })
+        return
+    }
     val list = chs
     val scr = if (list == null && screen != "add") "pl" else screen
 
@@ -297,10 +317,18 @@ fun AddForm(onSave: (Pl) -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-fun Player(c: Ch) {
+fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var problem by remember(c) { mutableStateOf("") }
     var reconnecting by remember(c) { mutableStateOf(false) }
+    var quality by remember(c) { mutableStateOf("") }
+    var mode by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var touched by remember { mutableStateOf(0) }
+    var visible by remember { mutableStateOf(true) }
+    var position by remember(c) { mutableStateOf(0L) }
+    var length by remember(c) { mutableStateOf(0L) }
+    var paused by remember(c) { mutableStateOf(false) }
+    val keys = remember { FocusRequester() }
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
@@ -339,6 +367,10 @@ fun Player(c: Ch) {
         }
 
         val listener = object : MediaPlayerEvents.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0) quality = "${videoSize.width}x${videoSize.height}"
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     ex.seekToDefaultPosition(); ex.prepare()
@@ -372,10 +404,149 @@ fun Player(c: Ch) {
             ex.removeListener(listener)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ PlayerView(it).apply { player = ex; keepScreenOn = true } }, Modifier.fillMaxSize())
-        Text(c.name, Modifier.padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.5f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, maxLines = 1)
-        if (reconnecting && problem.isEmpty()) Text("إعادة الاتصال...", Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.6f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
-        if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
+    val live = c.type == "live"
+    LaunchedEffect(Unit) {
+        try { keys.requestFocus() } catch (e: Exception) { }
     }
+    // The info bar hides by itself after 5 seconds.
+    LaunchedEffect(c, touched) {
+        visible = true
+        delay(5000)
+        visible = false
+    }
+    LaunchedEffect(c, visible) {
+        while (visible) {
+            position = ex.currentPosition.coerceAtLeast(0)
+            length = ex.duration.coerceAtLeast(0)
+            delay(500)
+        }
+    }
+
+    fun playPause() {
+        if (ex.playWhenReady) ex.pause() else ex.play()
+        paused = !ex.playWhenReady
+        touched++
+    }
+    fun seek(ms: Long) { ex.seekTo((ex.currentPosition + ms).coerceAtLeast(0)); touched++ }
+    fun nextMode() {
+        mode = when (mode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        touched++
+    }
+    fun favorite() { onFav(); touched++ }
+
+    fun onKey(code: Int, repeat: Int): Boolean {
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP -> if (repeat == 0) { onNext(); touched++ }
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> if (repeat == 0) { onPrev(); touched++ }
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (live) { if (repeat == 0) favorite() } else seek(-10000)
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (live) { if (repeat == 0) nextMode() } else seek(10000)
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
+                if (repeat == 0) { if (visible) playPause() else touched++ }
+            android.view.KeyEvent.KEYCODE_MENU -> if (repeat == 0) favorite()
+            else -> return false
+        }
+        return true
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .focusRequester(keys)
+                .onKeyEvent {
+                    val e = it.nativeKeyEvent
+                    e.action == android.view.KeyEvent.ACTION_DOWN && onKey(e.keyCode, e.repeatCount)
+                }
+                .focusable()
+                .pointerInput(Unit) { detectTapGestures { if (visible) visible = false else touched++ } }
+        ) {
+            AndroidView(
+                {
+                    PlayerView(it).apply {
+                        player = ex; keepScreenOn = true; useController = false
+                        isFocusable = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    }
+                },
+                Modifier.fillMaxSize(),
+                update = { it.resizeMode = mode }
+            )
+
+            if (visible) {
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TapButton("←") { onBack() }
+                    Spacer(Modifier.weight(1f))
+                    TapButton(if (fav) "♥" else "♡") { favorite() }
+                    TapButton("⛶") { nextMode() }
+                }
+                Row(
+                    Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(48.dp)
+                ) {
+                    TapButton("⏮") { onPrev(); touched++ }
+                    TapButton(if (paused) "▶" else "❚❚") { playPause() }
+                    TapButton("⏭") { onNext(); touched++ }
+                }
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.92f))))
+                        .padding(horizontal = 32.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (c.logo.isNotEmpty()) AsyncImage(
+                            c.logo, null,
+                            Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(6.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(c.group, color = Color.White.copy(.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (live) Text("● LIVE", color = Red, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        if (quality.isNotEmpty()) Text(quality, color = Color.White, fontSize = 14.sp)
+                    }
+                    if (!live && length > 0) {
+                        LinearProgressIndicator(
+                            progress = { (position.toFloat() / length).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(), color = Red
+                        )
+                        Text("${clock(position)} / ${clock(length)}", color = Color.White, fontSize = 12.sp)
+                    }
+                    Text(
+                        if (live) "▲▼ القناة    ◀ المفضلة    ▶ حجم الصورة    OK إيقاف"
+                        else "▲▼ اللي من بعد / قبل    ◀▶ عشر ثواني    OK إيقاف",
+                        color = Color.White.copy(.55f), fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (reconnecting && problem.isEmpty()) Text("إعادة الاتصال...", Modifier.align(Alignment.TopCenter).padding(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.6f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
+            if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
+        }
+    }
+}
+
+private fun clock(ms: Long): String {
+    val t = ms / 1000
+    return "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60)
+}
+
+/** Touch-only button: it never takes focus, so the remote keys keep working. */
+@Composable
+private fun TapButton(label: String, onClick: () -> Unit) {
+    val action by rememberUpdatedState(onClick)
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(.5f))
+            .pointerInput(Unit) { detectTapGestures { action() } },
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = Color.White, fontSize = 20.sp) }
 }
