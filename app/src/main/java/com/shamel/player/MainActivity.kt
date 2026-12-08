@@ -182,7 +182,13 @@ fun App() {
     val scope = rememberCoroutineScope()
     var pls by remember { mutableStateOf(load(sp)) }
     val built = remember { builtin(ctx) }
-    val all = remember(pls) { listOfNotNull(built) + pls }
+    val mac = remember { deviceMac(ctx) }
+    val key = remember { deviceKey(sp) }
+    var account by remember { mutableStateOf(cachedAccount(sp)) }
+    var syncError by remember { mutableStateOf("") }
+    var refresh by remember { mutableStateOf(0) }
+    val remote = account?.playlists ?: emptyList()
+    val all = listOfNotNull(built) + remote + pls
     var favs by remember { mutableStateOf(sp.getStringSet("f", emptySet())!!.toSet()) }
     var recent by remember { mutableStateOf(loadRecent(sp)) }
     var chs by remember { mutableStateOf<List<Ch>?>(null) }
@@ -192,6 +198,15 @@ fun App() {
     var screen by remember { mutableStateOf("pl") }
     var hero by remember { mutableStateOf<Ch?>(null) }
     var q by remember { mutableStateOf("") }
+
+    LaunchedEffect(screen == "pl", refresh) {
+        try {
+            account = withContext(Dispatchers.IO) { syncAccount(sp, mac, key) }
+            syncError = ""
+        } catch (e: Exception) {
+            syncError = "ما قدرناش نتصلو بالموقع: " + (e.message ?: "")
+        }
+    }
 
     fun open(p: Pl) = scope.launch {
         loading = true; err = ""
@@ -210,6 +225,7 @@ fun App() {
     BackHandler(play != null || screen == "add" || (chs != null && screen != "home")) {
         when { play != null -> play = null; screen == "add" -> screen = "pl"; else -> screen = "home" }
     }
+    if (account?.expired == true) { ExpiredScreen(mac, key, syncError) { refresh++ }; return }
     val cur = play
     if (cur != null) { Player(cur); return }
     val list = chs
@@ -221,9 +237,11 @@ fun App() {
             when {
                 scr == "add" -> AddForm({ pls = pls + it; save(sp, pls); screen = "pl" }, { screen = "pl" })
                 scr == "pl" -> PlaylistsScreen(
-                    mac = remember { deviceMac(ctx) },
+                    mac = mac,
+                    deviceKey = key,
+                    note = syncError,
                     playlists = all.map {
-                        PlaylistItem(it.name, if (it === built) "Built-in" else it.url.substringAfter("://").substringBefore("/").take(40))
+                        PlaylistItem(it.name, if (it === built) "Built-in" else if (it in remote) "Website" else it.url.substringAfter("://").substringBefore("/").take(40))
                     },
                     onAdd = { screen = "add" },
                     onOpen = { i -> open(all[i]) }
