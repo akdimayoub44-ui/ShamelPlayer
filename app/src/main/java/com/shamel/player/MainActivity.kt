@@ -113,7 +113,12 @@ fun <T> fetch(u: String, read: (java.io.BufferedReader) -> T): T {
     throw Exception(last)
 }
 
+// TV boxes have little memory, so each section keeps at most this many entries.
+const val MAX_PER_TYPE = 20000
+
 fun parseM3u(lines: Sequence<String>): List<Ch> {
+    val groups = HashMap<String, String>()
+    val count = HashMap<String, Int>()
     val out = ArrayList<Ch>(); var n = ""; var g = ""; var lg = ""
     val rg = Regex("group-title=\"([^\"]*)\""); val rl = Regex("tvg-logo=\"([^\"]*)\"")
     for (l in lines) {
@@ -123,7 +128,14 @@ fun parseM3u(lines: Sequence<String>): List<Ch> {
             g = rg.find(s)?.groupValues?.get(1) ?: ""; lg = rl.find(s)?.groupValues?.get(1) ?: ""
         } else if (s.isNotEmpty() && !s.startsWith("#")) {
             val ty = if ("/movie/" in s) "movie" else if ("/series/" in s) "series" else "live"
-            out.add(Ch(n.ifEmpty { s }, s, g.ifEmpty { "Other" }, lg, ty)); n = ""; g = ""; lg = ""
+            val have = count[ty] ?: 0
+            if (have < MAX_PER_TYPE) {
+                val group = g.ifEmpty { "Other" }
+                // The same group name is stored once, not once per channel.
+                out.add(Ch(n.ifEmpty { s }, s, groups.getOrPut(group) { group }, lg, ty))
+                count[ty] = have + 1
+            }
+            n = ""; g = ""; lg = ""
         }
     }
     return out
@@ -222,6 +234,7 @@ fun App() {
 
     fun open(p: Pl) = scope.launch {
         loading = true; err = ""
+        chs = null; hero = null // free the old list before loading the new one
         try { chs = withContext(Dispatchers.IO) { fetch(p.url) { parseM3u(it.lineSequence()) }.also { if (it.isEmpty()) throw Exception("القائمة فارغة أو ليست M3U") } }; screen = "home"; hero = null }
         catch (e: OutOfMemoryError) { err = "⚠ القائمة كبيرة على ذاكرة الجهاز" }
         catch (e: Exception) { err = "⚠ " + (e.message ?: "Error") }
