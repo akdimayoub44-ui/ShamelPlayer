@@ -44,6 +44,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.media3.common.VideoSize
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -328,6 +330,11 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
     var length by remember(c) { mutableStateOf(0L) }
     var paused by remember(c) { mutableStateOf(false) }
     val keys = remember { FocusRequester() }
+    var menu by remember(c) { mutableStateOf(false) }
+    var subs by remember(c) { mutableStateOf(listOf<Pair<String, TrackSelectionOverride>>()) }
+    var row by remember(c) { mutableStateOf(0) }
+    var chosen by remember(c) { mutableStateOf("") }
+    var okDown by remember { mutableStateOf(false) }
     val ex = remember {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
@@ -349,6 +356,12 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
         var idx = 0
         var retries = 0
         var firstError = ""
+
+        // Every new video starts with the default subtitle choice.
+        ex.trackSelectionParameters = ex.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
 
         fun playCurrent() {
             val u = sources[idx]
@@ -437,13 +450,39 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
     }
     fun favorite() { onFav(); touched++ }
 
+    fun openSubtitles() {
+        subs = subtitleTracks(ex)
+        row = 0
+        menu = true
+    }
+    // Row 0 turns subtitles off, the other rows are the tracks inside the video.
+    fun chooseSubtitle(n: Int) {
+        val p = ex.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        if (n == 0) p.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        else p.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(subs[n - 1].second)
+        ex.trackSelectionParameters = p.build()
+        chosen = if (n == 0) "" else subs[n - 1].first
+        menu = false
+        touched++
+    }
+    fun isOk(code: Int) = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
+
     fun onKey(code: Int, repeat: Int): Boolean {
+        if (menu) {
+            when (code) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> row = (row - 1).coerceAtLeast(0)
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> row = (row + 1).coerceAtMost(subs.size)
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { }
+                else -> return false
+            }
+            return true
+        }
         when (code) {
+            android.view.KeyEvent.KEYCODE_CAPTIONS -> if (repeat == 0) openSubtitles()
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP -> if (repeat == 0) { onNext(); touched++ }
             android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> if (repeat == 0) { onPrev(); touched++ }
             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (live) { if (repeat == 0) favorite() } else seek(-10000)
             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (live) { if (repeat == 0) nextMode() } else seek(10000)
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
                 if (repeat == 0) { if (visible) playPause() else touched++ }
             android.view.KeyEvent.KEYCODE_MENU -> if (repeat == 0) favorite()
@@ -452,13 +491,29 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
         return true
     }
 
+    // OK: short press = pause, long press = subtitles.
+    fun onOk(down: Boolean, repeat: Int) {
+        if (down) {
+            if (repeat == 0) okDown = true
+            else if (okDown && !menu) { okDown = false; openSubtitles() }
+        } else if (okDown) {
+            okDown = false
+            if (menu) chooseSubtitle(row)
+            else if (visible) playPause() else touched++
+        }
+    }
+
+    BackHandler(menu) { menu = false }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             Modifier.fillMaxSize().background(Color.Black)
                 .focusRequester(keys)
                 .onKeyEvent {
                     val e = it.nativeKeyEvent
-                    e.action == android.view.KeyEvent.ACTION_DOWN && onKey(e.keyCode, e.repeatCount)
+                    val down = e.action == android.view.KeyEvent.ACTION_DOWN
+                    if (isOk(e.keyCode)) { onOk(down, e.repeatCount); true }
+                    else down && onKey(e.keyCode, e.repeatCount)
                 }
                 .focusable()
                 .pointerInput(Unit) { detectTapGestures { if (visible) visible = false else touched++ } }
@@ -475,7 +530,7 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
                 update = { it.resizeMode = mode }
             )
 
-            if (visible) {
+            if (visible && !menu) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -485,6 +540,7 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
                     Spacer(Modifier.weight(1f))
                     TapButton(if (fav) "♥" else "♡") { favorite() }
                     TapButton("⛶") { nextMode() }
+                    TapButton("CC") { openSubtitles() }
                 }
                 Row(
                     Modifier.align(Alignment.Center),
@@ -525,13 +581,59 @@ fun Player(c: Ch, fav: Boolean, onFav: () -> Unit, onPrev: () -> Unit, onNext: (
                         else "▲▼ اللي من بعد / قبل    ◀▶ عشر ثواني    OK إيقاف",
                         color = Color.White.copy(.55f), fontSize = 11.sp
                     )
+                    Text(
+                        "ضغطة طويلة على OK: الترجمة" + if (chosen.isEmpty()) "" else "  ($chosen)",
+                        color = Color.White.copy(.55f), fontSize = 11.sp
+                    )
                 }
+            }
+
+            if (menu) Column(
+                Modifier.align(Alignment.CenterEnd).width(300.dp).fillMaxHeight()
+                    .background(Color.Black.copy(.92f)).verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("الترجمة", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                SubtitleRow("بلا ترجمة", row == 0) { chooseSubtitle(0) }
+                val from = (row - 5).coerceIn(0, (subs.size - 7).coerceAtLeast(0))
+                subs.forEachIndexed { i, t ->
+                    if (i >= from) SubtitleRow(t.first, row == i + 1) { chooseSubtitle(i + 1) }
+                }
+                if (subs.isEmpty()) Text("هاد الفيديو ما فيهش ترجمة", color = Color.White.copy(.7f), fontSize = 13.sp)
             }
 
             if (reconnecting && problem.isEmpty()) Text("إعادة الاتصال...", Modifier.align(Alignment.TopCenter).padding(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(.6f)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
             if (problem.isNotEmpty()) Text(problem, Modifier.align(Alignment.Center).background(Color.Black.copy(.8f)).padding(16.dp), color = Color.White)
         }
     }
+}
+
+private fun subtitleTracks(ex: ExoPlayer): List<Pair<String, TrackSelectionOverride>> {
+    val out = ArrayList<Pair<String, TrackSelectionOverride>>()
+    for (g in ex.currentTracks.groups) {
+        if (g.type != C.TRACK_TYPE_TEXT) continue
+        for (i in 0 until g.length) {
+            if (!g.isTrackSupported(i)) continue
+            val f = g.getTrackFormat(i)
+            val language = f.language?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale("ar")) }
+            val name = f.label ?: language ?: "ترجمة ${out.size + 1}"
+            out.add(name to TrackSelectionOverride(g.mediaTrackGroup, i))
+        }
+    }
+    return out
+}
+
+@Composable
+private fun SubtitleRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val action by rememberUpdatedState(onClick)
+    Text(
+        label,
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Red else Color.White.copy(.08f))
+            .pointerInput(Unit) { detectTapGestures { action() } }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        color = Color.White, fontSize = 15.sp
+    )
 }
 
 private fun clock(ms: Long): String {
