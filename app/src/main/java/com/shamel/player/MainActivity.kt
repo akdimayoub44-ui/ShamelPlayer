@@ -187,6 +187,7 @@ fun App() {
     var account by remember { mutableStateOf(cachedAccount(sp)) }
     var syncError by remember { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
+    var welcome by remember { mutableStateOf(true) }
     val remote = account?.playlists ?: emptyList()
     val all = listOfNotNull(built) + remote + pls
     var favs by remember { mutableStateOf(sp.getStringSet("f", emptySet())!!.toSet()) }
@@ -226,6 +227,7 @@ fun App() {
         when { play != null -> play = null; screen == "add" -> screen = "pl"; else -> screen = "home" }
     }
     if (account?.expired == true) { ExpiredScreen(mac, key, syncError) { refresh++ }; return }
+    if (welcome) { WelcomeScreen(account, mac, key, syncError) { welcome = false }; return }
     val cur = play
     if (cur != null) { Player(cur); return }
     val list = chs
