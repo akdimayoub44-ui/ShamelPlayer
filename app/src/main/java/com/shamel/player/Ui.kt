@@ -62,14 +62,16 @@ fun TopNav(selected: String, onPick: (String) -> Unit) {
             var focused by remember { mutableStateOf(false) }
             val on = selected == id
             Column(
-                Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(if (focused) Color.White else Color.Transparent)
-                    .clickable { onPick(id) }.onFocusChanged { focused = it.isFocused }
+                Modifier.onFocusChanged { focused = it.isFocused }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (focused) Red else Color.Transparent)
+                    .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
+                    .clickable { onPick(id) }
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    color = if (focused) Color.Black else if (on) Color.White else Color.White.copy(.6f))
+                    color = if (focused || on) Color.White else Color.White.copy(.6f))
                 Spacer(Modifier.height(2.dp))
                 Box(Modifier.size(22.dp, 2.dp).background(if (on && !focused) Red else Color.Transparent))
             }
