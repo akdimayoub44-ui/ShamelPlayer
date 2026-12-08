@@ -6,3 +6,6 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "DB"
 id = "76bef2bc06514f2eab759853e6e9322d"
+
+[ai]
+binding = "AI"
