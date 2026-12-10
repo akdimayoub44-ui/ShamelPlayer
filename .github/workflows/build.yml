@@ -1,0 +1,32 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.9 }
+      - name: Embed playlist and password hash
+        env:
+          BUILTIN_M3U: ${{ secrets.BUILTIN_M3U }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: |
+          mkdir -p app/src/main/assets
+          printf '%s' "$BUILTIN_M3U" > app/src/main/assets/builtin.txt
+          printf '%s' "$APP_PASSWORD" | sha256sum | cut -d' ' -f1 > app/src/main/assets/gate.txt
+      - name: Fixed signing key
+        run: base64 -d keystore.b64 > app/shamel.jks
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: ShamelPlayer-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk ShamelPlayer.apk
+          gh release create "v${{ github.run_number }}" ShamelPlayer.apk --title "Shamel Player ${{ github.run_number }}" --latest
