@@ -1,5 +1,4 @@
 import app from "./worker.js";
-import { TV_HTML, TV_CSS } from "./tv.js";
 
 // Best-effort limits per visitor (per Worker instance). They stop a script
 // from filling the free KV write quota with fake devices.
@@ -87,16 +86,6 @@ async function handle(req, env, ctx) {
     }
   }
 
-  // Home page: fill the empty tiles of the player preview.
-  if (req.method === "GET" && path === "/") {
-    const html = await res.text();
-    const out = html
-      .replace(/<div class="tv">[\s\S]*?<\/div><\/div>/, TV_HTML)
-      .replace("</head>", TV_CSS + "</head>");
-    const h = new Headers(res.headers);
-    h.delete("content-length");
-    return new Response(out, { status: res.status, headers: h });
-  }
   return res;
 }
 
